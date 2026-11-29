@@ -17,8 +17,10 @@ cleanup() {
 trap cleanup EXIT
 
 # Before the GOOS/GOARCH exports below: the goreleaser tool itself runs on the
-# host. CI calls this script, so the pin lives only here.
-go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive
+# host. CI calls this script, so the pin lives only here. goreleaser needs a
+# newer Go than go.mod's, hence the toolchain download CI's GOTOOLCHAIN=local
+# would otherwise forbid.
+GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive
 deb=$(ls dist/reboot-orchestrator_*_"$arch".deb)
 
 export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"
