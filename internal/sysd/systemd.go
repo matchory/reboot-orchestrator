@@ -83,6 +83,12 @@ type Systemd interface {
 	ActiveUnits(ctx context.Context, patterns []string) ([]string, error)
 }
 
+// IsUp reports whether a unit in this ActiveState= is running.
+func IsUp(state string) bool { return state == "active" || state == "reloading" }
+
+// IsStopped reports whether a unit in this ActiveState= has stopped.
+func IsStopped(state string) bool { return state == "inactive" || state == "failed" }
+
 // BlocksShutdown reports whether the inhibitor holds back a shutdown.
 func BlocksShutdown(i Inhibitor) bool {
 	if i.Mode != "block" && i.Mode != "block-weak" {

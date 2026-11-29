@@ -116,15 +116,13 @@ func (s *systemd) RunTransient(ctx context.Context, spec sysd.ExecSpec) (sysd.Ex
 	}
 	defer s.unref(spec.Unit)
 
-	job, err := wait(ctx, ch)
-	if err != nil {
-		s.stopAndWait(spec.Unit)
-		return sysd.ExecResult{}, err
-	}
 	// "failed" means the command ran and failed; anything else (canceled,
 	// dependency, …) means it may never have run.
-	if job != "done" && job != "failed" {
-		return sysd.ExecResult{}, fmt.Errorf("%s: job %s", spec.Unit, job)
+	if err := job(ctx, ch, "done", "failed"); err != nil {
+		if ctx.Err() != nil {
+			s.stopAndWait(spec.Unit)
+		}
+		return sysd.ExecResult{}, fmt.Errorf("%s: %w", spec.Unit, err)
 	}
 	var svc map[string]any
 	for {
@@ -177,14 +175,17 @@ func (s *systemd) stopAndWait(name string) {
 	<-ch
 }
 
-// wait returns the job result, or the context's error. ch must be buffered:
-// go-systemd blocks on delivering a result nobody reads.
-func wait(ctx context.Context, ch <-chan string) (string, error) {
+// job waits for a job's result and errors unless it is one of accept. ch must
+// be buffered: go-systemd blocks on delivering a result nobody reads.
+func job(ctx context.Context, ch <-chan string, accept ...string) error {
 	select {
 	case r := <-ch:
-		return r, nil
+		if !slices.Contains(accept, r) {
+			return fmt.Errorf("job %s", r)
+		}
+		return nil
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return ctx.Err()
 	}
 }
 
@@ -232,12 +233,8 @@ func (s *systemd) StartUnitWait(ctx context.Context, name string) (sysd.UnitInfo
 	if _, err := s.conn.StartUnitContext(ctx, name, "replace", ch); err != nil {
 		return sysd.UnitInfo{}, fmt.Errorf("starting %s: %w", name, err)
 	}
-	r, err := wait(ctx, ch)
-	if err != nil {
-		return sysd.UnitInfo{}, err
-	}
-	if r != "done" && r != "failed" {
-		return sysd.UnitInfo{}, fmt.Errorf("starting %s: job %s", name, r)
+	if err := job(ctx, ch, "done", "failed"); err != nil {
+		return sysd.UnitInfo{}, fmt.Errorf("starting %s: %w", name, err)
 	}
 	return s.Unit(ctx, name)
 }
@@ -247,12 +244,8 @@ func (s *systemd) StopUnit(ctx context.Context, name string) error {
 	if _, err := s.conn.StopUnitContext(ctx, name, "replace", ch); err != nil {
 		return fmt.Errorf("stopping %s: %w", name, err)
 	}
-	r, err := wait(ctx, ch)
-	if err != nil {
-		return err
-	}
-	if r != "done" {
-		return fmt.Errorf("stopping %s: job %s", name, r)
+	if err := job(ctx, ch, "done"); err != nil {
+		return fmt.Errorf("stopping %s: %w", name, err)
 	}
 	return nil
 }
@@ -261,12 +254,23 @@ func (s *systemd) ResetFailed(ctx context.Context, name string) error {
 	return s.conn.ResetFailedUnitContext(ctx, name)
 }
 
-func (s *systemd) activeState(ctx context.Context, name string) (string, error) {
-	p, err := s.conn.GetUnitPropertyContext(ctx, name, "ActiveState")
+// activeStates reads every unit's ActiveState= in one call; systemd lists a
+// unit that does not exist as inactive.
+func (s *systemd) activeStates(ctx context.Context, units []string) (map[string]string, error) {
+	us, err := s.conn.ListUnitsByNamesContext(ctx, units)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return str(p.Value.Value()), nil
+	states := make(map[string]string, len(us))
+	for _, u := range us {
+		states[u.Name] = u.ActiveState
+	}
+	for _, u := range units {
+		if _, ok := states[u]; !ok {
+			return nil, fmt.Errorf("%s: not listed by systemd", u)
+		}
+	}
+	return states, nil
 }
 
 // StopBatch starts a transient unit that conflicts with and is ordered after
@@ -275,13 +279,13 @@ func (s *systemd) activeState(ctx context.Context, name string) (string, error) 
 // error every unit that was active is reported, since its stop may be under
 // way; restarting one that is still active is harmless.
 func (s *systemd) StopBatch(ctx context.Context, units []string) ([]string, error) {
+	states, err := s.activeStates(ctx, units)
+	if err != nil {
+		return nil, err
+	}
 	var active []string
 	for _, u := range units {
-		st, err := s.activeState(ctx, u)
-		if err != nil {
-			return nil, err
-		}
-		if (st == "active" || st == "reloading" || st == "activating") && !slices.Contains(active, u) {
+		if st := states[u]; (sysd.IsUp(st) || st == "activating") && !slices.Contains(active, u) {
 			active = append(active, u)
 		}
 	}
@@ -300,20 +304,16 @@ func (s *systemd) StopBatch(ctx context.Context, units []string) ([]string, erro
 	if _, err := s.conn.StartTransientUnitContext(ctx, sysd.StopBatchUnit, "replace", props, ch); err != nil {
 		return active, fmt.Errorf("stop batch: %w", err)
 	}
-	r, err := wait(ctx, ch)
-	if err != nil {
+	if err := job(ctx, ch, "done"); err != nil {
 		return active, fmt.Errorf("stop batch: %w", err)
 	}
-	if r != "done" {
-		return active, fmt.Errorf("stop batch: job %s", r)
+	states, err = s.activeStates(ctx, active)
+	if err != nil {
+		return active, err
 	}
 	var running []string
 	for _, u := range active {
-		st, err := s.activeState(ctx, u)
-		if err != nil {
-			return active, err
-		}
-		if st != "inactive" && st != "failed" {
+		if st := states[u]; !sysd.IsStopped(st) {
 			running = append(running, u+" "+st)
 		}
 	}
@@ -336,23 +336,30 @@ func (s *systemd) StartUnits(ctx context.Context, units []string) error {
 		}
 		chs[u] = ch
 	}
+	waitErrs := map[string]error{}
+	var done []string
 	for _, u := range units {
-		ch, ok := chs[u]
-		if !ok {
+		if ch, ok := chs[u]; ok {
+			if waitErrs[u] = job(ctx, ch, "done"); waitErrs[u] == nil {
+				done = append(done, u)
+			}
+		}
+	}
+	var states map[string]string
+	var statesErr error
+	if len(done) > 0 {
+		states, statesErr = s.activeStates(ctx, done)
+	}
+	for _, u := range units {
+		if _, ok := chs[u]; !ok {
 			continue
 		}
-		r, err := wait(ctx, ch)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("starting %s: %w", u, err))
-			continue
-		}
-		if r != "done" {
-			errs = append(errs, fmt.Errorf("starting %s: job %s", u, r))
-			continue
-		}
-		if st, err := s.activeState(ctx, u); err != nil {
-			errs = append(errs, fmt.Errorf("starting %s: %w", u, err))
-		} else if st != "active" && st != "reloading" {
+		switch st := states[u]; {
+		case waitErrs[u] != nil:
+			errs = append(errs, fmt.Errorf("starting %s: %w", u, waitErrs[u]))
+		case statesErr != nil:
+			errs = append(errs, fmt.Errorf("starting %s: %w", u, statesErr))
+		case !sysd.IsUp(st):
 			errs = append(errs, fmt.Errorf("starting %s: %s", u, st))
 		}
 	}

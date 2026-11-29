@@ -23,12 +23,13 @@
 //	active p1,p2            ActiveUnits, patterns in the given order
 //
 // A unit missing from Units (or with an empty ActiveState) is "active"
-// everywhere. StopUnit and StopBatch set stopped units to "inactive".
+// everywhere. StopUnit and StopBatch set stopped units to "inactive";
+// StopBatch stops the units that are up or activating.
 // StartUnitWait and StartUnits set the unit's live state to StartState[name],
 // "active" by default, regardless of its current state; StartUnitWait returns
 // the resulting UnitInfo, with Result "success", or "exit-code" for a failed
 // state, unless Units sets one. StartUnits errors for every unit whose
-// resulting state is not "active". StopBatch ignores duplicate names.
+// resulting state is not up (sysd.IsUp). StopBatch ignores duplicate names.
 package fake
 
 import (
@@ -183,7 +184,7 @@ func (f *Systemd) StopBatch(_ context.Context, units []string) ([]string, error)
 	f.record("stopbatch " + strings.Join(names, ","))
 	var stopped []string
 	for _, n := range names {
-		if u, ok := f.Units[n]; !ok || u.ActiveState == "" || u.ActiveState == "active" {
+		if st := f.Units[n].ActiveState; st == "" || sysd.IsUp(st) || st == "activating" {
 			stopped = append(stopped, n)
 		}
 	}
@@ -210,7 +211,7 @@ func (f *Systemd) StartUnits(_ context.Context, units []string) error {
 		f.record("start " + n)
 		st := f.startState(n)
 		f.setState(n, st)
-		if st != "active" {
+		if !sysd.IsUp(st) {
 			errs = append(errs, fmt.Errorf("%s: %s", n, st))
 		}
 	}
