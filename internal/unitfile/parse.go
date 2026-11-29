@@ -58,15 +58,23 @@ func Parse(r io.Reader, file string) ([]Assignment, error) {
 		if line == "" || line[0] == '#' || line[0] == ';' {
 			continue
 		}
-		for strings.HasSuffix(line, `\`) {
+		for cont := strings.HasSuffix(line, `\`); cont; {
 			line = strings.TrimRight(strings.TrimSuffix(line, `\`), " \t")
 			if !sc.Scan() {
 				break
 			}
 			lineNo++
-			line += " " + strings.TrimSpace(sc.Text())
+			next := strings.TrimSpace(sc.Text())
+			if next != "" && (next[0] == '#' || next[0] == ';') {
+				continue
+			}
+			line += " " + next
+			cont = strings.HasSuffix(line, `\`)
 		}
 		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
 		if line[0] == '[' {
 			if !strings.HasSuffix(line, "]") || len(line) < 3 {
 				return nil, fmt.Errorf("%s:%d: malformed section header %q", file, start, line)

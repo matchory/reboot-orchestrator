@@ -46,3 +46,25 @@ func TestParseBadSection(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestParseEmptyLogicalLineNoPanic(t *testing.T) {
+	for _, in := range []string{"[A]\n\\", "[A]\n\\\n", "[A]\n\\\n\nK=v\n"} {
+		got, err := Parse(strings.NewReader(in), "x.hook")
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+		}
+		if strings.Contains(in, "K=v") && (len(got) != 1 || got[0].Value != "v") {
+			t.Errorf("%q: got %+v", in, got)
+		}
+	}
+}
+
+func TestParseCommentInsideContinuation(t *testing.T) {
+	got, err := Parse(strings.NewReader("[A]\nK=one \\\n# skipped\n; also\n  two\n"), "x.hook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Value != "one two" {
+		t.Errorf("got %+v", got)
+	}
+}

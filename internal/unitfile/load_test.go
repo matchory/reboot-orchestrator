@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -161,5 +162,55 @@ func TestLoadDropinsBaseAbsent(t *testing.T) {
 	}
 	if got := f.Values("C", "X"); !reflect.DeepEqual(got, []string{"1"}) {
 		t.Errorf("X = %v", got)
+	}
+}
+
+func TestLoadMaskedIgnoresDropins(t *testing.T) {
+	fsys := fstest.MapFS{
+		"etc/units/a.hook":           mf(""),
+		"etc/units/a.hook.d/10.conf": mf("[Hook]\nX=1\n"),
+	}
+	f, err := Load("a.hook", dirs, fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.Masked || len(f.Assignments) != 0 {
+		t.Errorf("masked=%v assignments=%v", f.Masked, f.Assignments)
+	}
+}
+
+func TestLoadMaskedDropin(t *testing.T) {
+	for name, mask := range map[string]*fstest.MapFile{
+		"empty":    mf(""),
+		"dev-null": {Mode: fs.ModeSymlink, Data: []byte("/dev/null")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fsys := fstest.MapFS{
+				"usr/lib/units/a.hook":           mf("[Hook]\nX=main\n"),
+				"usr/lib/units/a.hook.d/10.conf": mf("[Hook]\nX=lib\n"),
+				"etc/units/a.hook.d/10.conf":     mask,
+			}
+			f, err := Load("a.hook", dirs, fsys)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Values("Hook", "X"); !reflect.DeepEqual(got, []string{"main"}) {
+				t.Errorf("X = %v", got)
+			}
+			if f.Masked {
+				t.Error("unit masked by a drop-in mask")
+			}
+		})
+	}
+}
+
+func TestLoadDanglingSymlinkFailsClosed(t *testing.T) {
+	fsys := fstest.MapFS{
+		"etc/units/a.hook":     &fstest.MapFile{Mode: fs.ModeSymlink, Data: []byte("/nowhere")},
+		"usr/lib/units/a.hook": mf("[Hook]\nX=lib\n"),
+	}
+	_, err := Load("a.hook", dirs, fsys)
+	if err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "/etc/units/a.hook") {
+		t.Fatalf("err = %v", err)
 	}
 }
