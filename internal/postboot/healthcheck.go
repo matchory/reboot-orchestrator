@@ -65,15 +65,13 @@ func (p *PostBoot) check(ctx context.Context, cfg config.Config, st *state.Store
 	if err != nil {
 		return fmt.Errorf("reading last reboot time: %w", err)
 	}
-	// Only a reboot not yet followed by a successful check is in question.
-	if lastReboot > lastOK {
-		recorded, err := st.BootID()
-		if err != nil {
-			return fmt.Errorf("reading recorded boot id: %w", err)
-		}
-		if recorded == "" {
-			return errors.New("no recorded boot id for the pending reboot")
-		}
+	recorded, err := st.BootID()
+	if err != nil {
+		return fmt.Errorf("reading recorded boot id: %w", err)
+	}
+	// Timestamps can be off (a clock unsynced at either end); the boot id
+	// cannot.
+	if recorded != "" {
 		current, err := host.CurrentBootID(p.Paths)
 		if err != nil {
 			return fmt.Errorf("reading boot id: %w", err)
@@ -81,6 +79,8 @@ func (p *PostBoot) check(ctx context.Context, cfg config.Config, st *state.Store
 		if recorded == current {
 			return errors.New("reboot did not happen: boot id unchanged since the reboot was started")
 		}
+	} else if lastReboot > lastOK {
+		return errors.New("no recorded boot id for the pending reboot")
 	}
 
 	deadline := p.Clock.Now().Add(cfg.Timeouts.HealthCheck)

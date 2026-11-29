@@ -568,8 +568,18 @@ func TestHealthSameBootFails(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	t.Run("same boot, reboot already checked", func(t *testing.T) {
+	t.Run("same boot, success stamped after the reboot time", func(t *testing.T) {
 		e := setup(t, bootID, 1000, 2000)
+		wantErr(t, e.healthCheck(), "reboot did not happen")
+		if c := e.calls("run "); len(c) != 0 {
+			t.Fatalf("ran %q", c)
+		}
+	})
+	t.Run("no recorded boot id, reboot already checked", func(t *testing.T) {
+		e := setup(t, oldBootID, 1000, 2000)
+		if err := e.store().ClearBootID(); err != nil {
+			t.Fatal(err)
+		}
 		if err := e.healthCheck(); err != nil {
 			t.Fatal(err)
 		}
