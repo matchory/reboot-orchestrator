@@ -26,7 +26,8 @@
 // everywhere. StopUnit and StopBatch set stopped units to "inactive".
 // StartUnitWait and StartUnits set the unit's live state to StartState[name],
 // "active" by default, regardless of its current state; StartUnitWait returns
-// the resulting UnitInfo. StopBatch ignores duplicate names.
+// the resulting UnitInfo, with Result "success", or "exit-code" for a failed
+// state, unless Units sets one. StopBatch ignores duplicate names.
 package fake
 
 import (
@@ -147,6 +148,12 @@ func (f *Systemd) StartUnitWait(_ context.Context, name string) (sysd.UnitInfo, 
 	f.record("startwait " + name)
 	f.setState(name, f.startState(name))
 	u := f.Units[name]
+	if u.Result == "" {
+		u.Result = "success"
+		if u.ActiveState == "failed" {
+			u.Result = "exit-code"
+		}
+	}
 	u.After = slices.Clone(u.After)
 	u.Before = slices.Clone(u.Before)
 	return u, nil

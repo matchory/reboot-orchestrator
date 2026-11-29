@@ -104,6 +104,17 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 		*dst = d
 		return nil
 	}
+	positive := func(dst *time.Duration, d0 time.Duration) error {
+		var d time.Duration
+		if err := dur(&d, d0); err != nil {
+			return err
+		}
+		if d <= 0 {
+			return fmt.Errorf("must be positive")
+		}
+		*dst = d
+		return nil
+	}
 	optDur := func(dst **time.Duration) error {
 		if a.Value == "" {
 			*dst = nil
@@ -140,7 +151,7 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 	case "Reboot.RandomizedDelaySec":
 		return optDur(&c.RandomizedDelay)
 	case "Reboot.RetryIntervalSec":
-		return dur(&c.RetryInterval, def.RetryInterval)
+		return positive(&c.RetryInterval, def.RetryInterval)
 	case "Reboot.CutoffSec":
 		return optDur(&c.Cutoff)
 	case "Reboot.PreRebootDelaySec":
@@ -176,13 +187,13 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 		}
 		c.SentinelCommand = words
 	case "Timeouts.PreconditionSec":
-		return dur(&c.Timeouts.Precondition, def.Timeouts.Precondition)
+		return positive(&c.Timeouts.Precondition, def.Timeouts.Precondition)
 	case "Timeouts.DrainSec":
-		return dur(&c.Timeouts.Drain, def.Timeouts.Drain)
+		return positive(&c.Timeouts.Drain, def.Timeouts.Drain)
 	case "Timeouts.HealthSec":
-		return dur(&c.Timeouts.Health, def.Timeouts.Health)
+		return positive(&c.Timeouts.Health, def.Timeouts.Health)
 	case "Timeouts.HealthCheckSec":
-		return dur(&c.Timeouts.HealthCheck, def.Timeouts.HealthCheck)
+		return positive(&c.Timeouts.HealthCheck, def.Timeouts.HealthCheck)
 	case "HealthCheck.FailOnFailedUnits":
 		switch strings.ToLower(a.Value) {
 		case "":

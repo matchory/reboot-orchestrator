@@ -1,7 +1,10 @@
 package runner
 
 import (
+	"context"
+	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -369,5 +372,151 @@ func TestWindowClosedKeepsCounter(t *testing.T) {
 	}
 	if e.counter() != 4 {
 		t.Fatalf("counter %d", e.counter())
+	}
+}
+
+func TestTargetMemberFailedStateBlocks(t *testing.T) {
+	e := newEnv(t)
+	e.sys.Wants = map[string][]string{"reboot-orchestrator-precondition.target": {"db-ok.service"}}
+	e.sys.Units = map[string]sysd.UnitInfo{"db-ok.service": {Type: "oneshot"}}
+	e.sys.StartState = map[string]string{"db-ok.service": "failed"}
+	want(t, e.run(Options{}), Blocked, "precondition db-ok.service failed with result exit-code")
+	if got := e.calls("resetfailed db-ok.service"); len(got) != 1 {
+		t.Fatalf("calls %v", e.sys.CallLog())
+	}
+}
+
+func TestTargetMemberRemainAfterExitBlocks(t *testing.T) {
+	e := newEnv(t)
+	e.sys.Wants = map[string][]string{"reboot-orchestrator-health.target": {"up.service"}}
+	e.sys.Units = map[string]sysd.UnitInfo{"up.service": {Type: "oneshot", RemainAfterExit: true}}
+	r := e.run(Options{})
+	if r.Outcome != Blocked || !strings.Contains(r.Reason, "up.service") || !strings.Contains(r.Reason, "RemainAfterExit") {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+// overrunSys never finishes a start job before the context ends.
+type overrunSys struct{ *fake.Systemd }
+
+func (s overrunSys) StartUnitWait(ctx context.Context, name string) (sysd.UnitInfo, error) {
+	<-ctx.Done()
+	return sysd.UnitInfo{}, ctx.Err()
+}
+
+func TestTargetMemberOverrun(t *testing.T) {
+	e := newEnv(t)
+	e.config("[Reboot]\nMaintenanceWindow=01:00 3h\n[Timeouts]\nPreconditionSec=50ms\n")
+	e.sys.Wants = map[string][]string{"reboot-orchestrator-precondition.target": {"slow.service"}}
+	e.sys.Units = map[string]sysd.UnitInfo{"slow.service": {Type: "oneshot"}}
+	e.wrap = overrunSys{e.sys}
+	want(t, e.run(Options{}), Blocked, "precondition slow.service killed after 0.05s")
+	if len(e.calls("stop slow.service")) != 1 || len(e.calls("resetfailed slow.service")) != 1 {
+		t.Fatalf("calls %v", e.sys.CallLog())
+	}
+}
+
+func TestPreconditionTimeoutFractional(t *testing.T) {
+	e := newEnv(t)
+	e.hook("x.hook", preHook+"TimeoutSec=1500ms\n")
+	e.sys.Results = map[string][]sysd.ExecResult{preUnit: {{TimedOut: true}}}
+	want(t, e.run(Options{}), Blocked, "precondition x.hook killed after 1.5s")
+}
+
+func TestSentinelCommandFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		res  sysd.ExecResult
+		err  error
+		want string
+	}{
+		"error":   {err: errors.New("dbus gone"), want: "reboot sentinel: sentinel command: dbus gone"},
+		"timeout": {res: sysd.ExecResult{TimedOut: true}, want: "reboot sentinel: sentinel command: killed after 300s"},
+		"exit 2":  {res: sysd.ExecResult{ExitCode: 2}, want: "reboot sentinel: sentinel command exited 2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.config("[Reboot]\nMaintenanceWindow=01:00 3h\n[RebootSentinel]\nPath=\nCommand=/usr/bin/needs-reboot\n")
+			var unit string
+			e.sys.OnRun = func(s sysd.ExecSpec) (sysd.ExecResult, error) {
+				unit = s.Unit
+				return tc.res, tc.err
+			}
+			want(t, e.run(Options{}), Failed, tc.want)
+			if unit != "reboot-orchestrator-sentinel.service" {
+				t.Fatalf("unit %q", unit)
+			}
+		})
+	}
+}
+
+func TestNotRequiredUpdateFailureKeepsCounter(t *testing.T) {
+	e := newEnv(t)
+	os.Remove(e.p.Abs("/run/reboot-required"))
+	if err := e.store().SetConsecutiveUnsuccessful(2); err != nil {
+		t.Fatal(err)
+	}
+	// A non-empty directory where the file is makes clearing it fail.
+	e.write(e.p.StateDir()+"/required_since/x", "")
+	r := e.run(Options{})
+	if r.Outcome != Failed {
+		t.Fatalf("got %+v", r)
+	}
+	if e.counter() != 2 {
+		t.Fatalf("counter %d", e.counter())
+	}
+}
+
+func TestDryRunLockHeldPrints(t *testing.T) {
+	e := newEnv(t)
+	lockPath := e.p.Abs(e.p.RunDir() + "/run.lock")
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	e.run(Options{DryRun: true})
+	if got := e.out.String(); got != "would not reboot: blocked: another run in progress\n" {
+		t.Fatalf("output %q", got)
+	}
+}
+
+func TestZeroRetryIntervalFails(t *testing.T) {
+	e := newEnv(t)
+	e.config("[Reboot]\nMaintenanceWindow=01:00 3h\nRetryIntervalSec=0\n")
+	r := e.run(Options{})
+	if r.Outcome != Failed || !strings.Contains(r.Reason, "RetryIntervalSec") {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestReasonFileGroup(t *testing.T) {
+	me, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	g, err := user.LookupGroupId(me.Gid)
+	if err != nil {
+		t.Skip(err)
+	}
+	e := newEnv(t)
+	e.hook("x.hook", preHook+"User="+me.Username+"\nGroup="+g.Name+"\n")
+	if r := e.run(Options{}); r.Outcome != Rebooting {
+		t.Fatalf("got %+v", r)
+	}
+
+	e = newEnv(t)
+	e.hook("x.hook", preHook+"User="+me.Username+"\nGroup=no-such-group-xyz\n")
+	r := e.run(Options{})
+	if r.Outcome != Blocked || !strings.Contains(r.Reason, "Group=no-such-group-xyz") {
+		t.Fatalf("got %+v", r)
+	}
+	if len(e.calls("run ")) != 0 {
+		t.Fatalf("hook ran: %v", e.sys.CallLog())
 	}
 }

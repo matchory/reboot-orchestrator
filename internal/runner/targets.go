@@ -24,6 +24,10 @@ func TargetHooks(ctx context.Context, sys sysd.Systemd, phase hook.Phase) ([]hoo
 		if (phase == hook.Precondition || phase == hook.Health) && u.Type != "oneshot" {
 			return nil, fmt.Errorf("%s: wanted by %s but Type=%s, not oneshot", n, target, u.Type)
 		}
+		// Starting an active unit is a no-op, so its old status would pass.
+		if (phase == hook.Precondition || phase == hook.Health) && u.RemainAfterExit {
+			return nil, fmt.Errorf("%s: wanted by %s but has RemainAfterExit=yes", n, target)
+		}
 		h := hook.Hook{Name: n, Phase: phase, FromTarget: true, After: u.After, Before: u.Before}
 		if phase == hook.Stop {
 			h.Unit = n

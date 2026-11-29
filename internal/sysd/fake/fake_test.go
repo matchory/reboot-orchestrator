@@ -211,3 +211,19 @@ func TestUpdateAffectsLaterCalls(t *testing.T) {
 		t.Fatalf("stopped = %v", s)
 	}
 }
+
+func TestStartUnitWaitResult(t *testing.T) {
+	ctx := context.Background()
+	f := &fake.Systemd{
+		Units:      map[string]sysd.UnitInfo{"scripted": {Result: "timeout"}, "keep": {RemainAfterExit: true}},
+		StartState: map[string]string{"bad": "failed", "scripted": "failed"},
+	}
+	for name, want := range map[string]string{"ok": "success", "bad": "exit-code", "scripted": "timeout"} {
+		if u, _ := f.StartUnitWait(ctx, name); u.Result != want {
+			t.Errorf("%s: result %q, want %q", name, u.Result, want)
+		}
+	}
+	if u, _ := f.Unit(ctx, "keep"); !u.RemainAfterExit {
+		t.Errorf("RemainAfterExit not carried: %+v", u)
+	}
+}

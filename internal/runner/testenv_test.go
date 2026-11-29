@@ -12,6 +12,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/clock"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
+	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/sysd/fake"
 )
 
@@ -21,6 +22,7 @@ type env struct {
 	t     *testing.T
 	p     paths.Paths
 	sys   *fake.Systemd
+	wrap  sysd.Systemd // replaces sys in the runner when set
 	clock *sleepClock
 	out   bytes.Buffer
 }
@@ -73,7 +75,11 @@ func (e *env) hook(name, body string) { e.write("/etc/reboot-orchestrator/hooks/
 func (e *env) store() *state.Store { return &state.Store{Dir: e.p.Abs(e.p.StateDir())} }
 
 func (e *env) runner() *Runner {
-	return &Runner{Paths: e.p, Sys: e.sys, Clock: e.clock}
+	r := &Runner{Paths: e.p, Sys: e.sys, Clock: e.clock}
+	if e.wrap != nil {
+		r.Sys = e.wrap
+	}
+	return r
 }
 
 func (e *env) run(o Options) Report {

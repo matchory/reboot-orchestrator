@@ -26,7 +26,7 @@ func (r *Runner) runPrecondition(ctx context.Context, cfg config.Config, h hook.
 		return r.runPreconditionUnit(ctx, h.Name, ceiling)
 	}
 	unit := hook.TransientUnitName(hook.Precondition, "start", h.Name)
-	reasonFile, err := r.prepareReason(unit, h.User)
+	reasonFile, err := r.prepareReason(unit, h.User, h.Group)
 	if err != nil {
 		return stop, Report{Blocked, fmt.Sprintf("precondition %s: %v", h.Name, err)}
 	}
@@ -61,7 +61,7 @@ func (r *Runner) runPrecondition(ctx context.Context, cfg config.Config, h hook.
 }
 
 func (r *Runner) runPreconditionUnit(ctx context.Context, name string, timeout time.Duration) (stepResult, Report) {
-	reasonFile, err := r.prepareReason(name, "")
+	reasonFile, err := r.prepareReason(name, "", "")
 	if err != nil {
 		return stop, Report{Blocked, fmt.Sprintf("precondition %s: %v", name, err)}
 	}
@@ -78,7 +78,7 @@ func (r *Runner) runPreconditionUnit(ctx context.Context, name string, timeout t
 		r.resetFailed(ctx, name)
 		return r.preconditionFailed(name, reasonFile, false, "killed after "+seconds(timeout))
 	}
-	if u.ExecMainStatus == 0 && (u.Result == "" || u.Result == "success") {
+	if u.ExecMainStatus == 0 && u.Result == "success" && u.ActiveState != "failed" {
 		return proceed, Report{}
 	}
 	r.resetFailed(ctx, name)
@@ -106,9 +106,10 @@ func (r *Runner) preconditionFailed(name, reasonFile string, temporary bool, det
 	return stop, Report{Blocked, reason}
 }
 
-// prepareReason creates an empty reason file for unit, owned by userName when
-// set so the hook can write it, and returns its logical path.
-func (r *Runner) prepareReason(unit, userName string) (string, error) {
+// prepareReason creates an empty reason file for unit, owned by userName (and
+// groupName, else the user's primary group) when set so the hook can write it,
+// and returns its logical path.
+func (r *Runner) prepareReason(unit, userName, groupName string) (string, error) {
 	logical := path.Join(r.Paths.RunDir(), "reason", unit)
 	real := r.Paths.Abs(logical)
 	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
@@ -136,9 +137,17 @@ func (r *Runner) prepareReason(unit, userName string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("User=%s: uid %q: %w", userName, u.Uid, err)
 	}
-	gid, err := strconv.Atoi(u.Gid)
+	gidStr := u.Gid
+	if groupName != "" {
+		g, err := user.LookupGroup(groupName)
+		if err != nil {
+			return "", fmt.Errorf("Group=%s: %w", groupName, err)
+		}
+		gidStr = g.Gid
+	}
+	gid, err := strconv.Atoi(gidStr)
 	if err != nil {
-		return "", fmt.Errorf("User=%s: gid %q: %w", userName, u.Gid, err)
+		return "", fmt.Errorf("gid %q: %w", gidStr, err)
 	}
 	if err := os.Chown(real, uid, gid); err != nil {
 		return "", fmt.Errorf("reason file: %w", err)

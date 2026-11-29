@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
@@ -130,4 +131,4 @@ func (rn *run) windowGate(now time.Time, cutoff time.Duration) (stepResult, Repo
 	return proceed, Report{}
 }
 
-func seconds(d time.Duration) string { return fmt.Sprintf("%gs", d.Seconds()) }
+func seconds(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "s" }

@@ -167,3 +167,21 @@ func TestCutoffDefault(t *testing.T) {
 func unitfileAssignment(section, key, value string) unitfile.Assignment {
 	return unitfile.Assignment{Section: section, Key: key, Value: value}
 }
+
+func TestLoadRejectsNonPositiveDurations(t *testing.T) {
+	for _, kv := range []string{
+		"[Reboot]\nRetryIntervalSec=0\n",
+		"[Timeouts]\nPreconditionSec=0\n",
+		"[Timeouts]\nDrainSec=0\n",
+		"[Timeouts]\nHealthSec=0\n",
+		"[Timeouts]\nHealthCheckSec=0\n",
+	} {
+		root := t.TempDir()
+		write(t, root, dropin+"10.conf", kv)
+		key := strings.SplitN(strings.Split(kv, "\n")[1], "=", 2)[0]
+		_, err := Load(paths.Paths{Root: root})
+		if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "10.conf:2") {
+			t.Errorf("%s: err = %v", key, err)
+		}
+	}
+}

@@ -25,13 +25,14 @@ type ExecResult struct {
 }
 
 type UnitInfo struct {
-	Name           string
-	Type           string
-	ActiveState    string
-	Result         string
-	After          []string
-	Before         []string
-	ExecMainStatus int
+	Name            string
+	Type            string
+	ActiveState     string
+	Result          string
+	After           []string
+	Before          []string
+	ExecMainStatus  int
+	RemainAfterExit bool
 }
 
 type Inhibitor struct {
@@ -49,7 +50,8 @@ type Systemd interface {
 	TargetWants(ctx context.Context, target string) ([]string, error)
 	Unit(ctx context.Context, name string) (UnitInfo, error)
 	// StartUnitWait starts the unit, waits for the job and returns the unit's
-	// state after it.
+	// state after it. A job result other than "done" or "failed" (the unit
+	// ran and failed; Result and ExecMainStatus say how) is an error.
 	StartUnitWait(ctx context.Context, name string) (UnitInfo, error)
 	StopUnit(ctx context.Context, name string) error
 	ResetFailed(ctx context.Context, name string) error

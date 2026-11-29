@@ -34,14 +34,15 @@ const (
 const metricsFile = "reboot-orchestrator-run.prom"
 
 // updateCounter applies the run's outcome to the unsuccessful-runs streak.
-// knownNotRequired is false when the run ended before the sentinel answered:
-// a config or sentinel failure then counts, so it cannot go unnoticed.
-func updateCounter(st *state.Store, rep Report, knownNotRequired bool) error {
+// A blocked or failed run counts unless the sentinel said "not required" in
+// this run; one that ended before the sentinel answered counts, so a config or
+// sentinel failure cannot go unnoticed.
+func updateCounter(st *state.Store, rep Report, sentinelNotRequired bool) error {
 	switch rep.Outcome {
 	case Rebooting, NotRequired, Paused:
 		return st.SetConsecutiveUnsuccessful(0)
 	case Blocked, Failed:
-		if knownNotRequired {
+		if sentinelNotRequired {
 			return nil
 		}
 		n, err := st.ConsecutiveUnsuccessful()

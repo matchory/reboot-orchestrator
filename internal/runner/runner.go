@@ -48,7 +48,7 @@ type run struct {
 	cfg   config.Config // last valid config
 	cfgOK bool
 
-	notRequired bool // the sentinel answered "not required"
+	sentinelNotRequired bool
 
 	windowBound bool
 	inWindow    bool
@@ -68,14 +68,22 @@ func (r *Runner) log() *slog.Logger {
 
 // Run never panics; the caller maps Failed to exit 1, everything else to 0.
 func (r *Runner) Run(ctx context.Context, o Options) (rep Report) {
+	if o.Out == nil {
+		o.Out = io.Discard
+	}
 	defer func() {
 		if v := recover(); v != nil {
 			rep = Report{Failed, fmt.Sprintf("internal error: %v", v)}
 		}
+		if !o.DryRun {
+			return
+		}
+		if rep.Outcome == Rebooting {
+			fmt.Fprintln(o.Out, "would reboot")
+		} else {
+			fmt.Fprintf(o.Out, "would not reboot: %s: %s\n", rep.Outcome, rep.Reason)
+		}
 	}()
-	if o.Out == nil {
-		o.Out = io.Discard
-	}
 	unlock, err := r.lock()
 	if errors.Is(err, errLocked) {
 		return Report{Blocked, "another run in progress"}
@@ -88,16 +96,12 @@ func (r *Runner) Run(ctx context.Context, o Options) (rep Report) {
 	rn := &run{o: o, st: &state.Store{Dir: r.Paths.Abs(r.Paths.StateDir())}, start: r.Clock.Now()}
 	rep = r.loop(ctx, rn)
 	if o.DryRun {
-		if rep.Outcome == Rebooting {
-			fmt.Fprintln(o.Out, "would reboot")
-		} else {
-			fmt.Fprintf(o.Out, "would not reboot: %s: %s\n", rep.Outcome, rep.Reason)
-		}
 		return rep
 	}
-	if err := updateCounter(rn.st, rep, rn.notRequired); err != nil {
+	if err := updateCounter(rn.st, rep, rn.sentinelNotRequired); err != nil {
 		r.log().Error("updating unsuccessful runs counter", "err", err)
 	}
+	// Without a valid config the TextfileDirectory is unknown; the failed unit is the signal.
 	if rn.cfgOK {
 		r.writeMetrics(rn.cfg, rn.st, rep)
 	}
@@ -136,7 +140,7 @@ func (r *Runner) loop(ctx context.Context, rn *run) Report {
 		}
 		interval := rn.cfg.RetryInterval
 		next := r.Clock.Now().Add(interval)
-		if interval <= 0 || !rn.inWindow || next.After(rn.windowEnd.Add(-rn.cfg.CutoffDuration())) {
+		if !rn.inWindow || next.After(rn.windowEnd.Add(-rn.cfg.CutoffDuration())) {
 			return Report{WindowClosed, rep.Reason}
 		}
 		r.log().Info("temporary failure, retrying", "reason", rep.Reason, "retry_in", interval)
@@ -174,13 +178,13 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 	if err != nil {
 		return stop, Report{Failed, "reboot sentinel: " + err.Error()}
 	}
+	rn.sentinelNotRequired = res == sentinel.NotRequired
 	if !rn.o.DryRun {
 		if err := sentinel.UpdateSince(rn.st, res, r.Clock.Now().Unix()); err != nil {
 			return stop, Report{Failed, "recording reboot required: " + err.Error()}
 		}
 	}
-	rn.notRequired = res == sentinel.NotRequired
-	if rn.notRequired {
+	if rn.sentinelNotRequired {
 		return stop, Report{NotRequired, "no reboot required"}
 	}
 
