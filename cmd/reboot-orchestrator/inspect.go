@@ -93,33 +93,14 @@ func cmdStatus(ctx context.Context, env *cliEnv, args []string) int {
 	return 0
 }
 
-func parseWindows(cfg config.Config) ([]window.Spec, error) {
-	specs := make([]window.Spec, 0, len(cfg.MaintenanceWindows))
-	for _, w := range cfg.MaintenanceWindows {
-		s, err := window.Parse(w)
-		if err != nil {
-			return nil, err
-		}
-		specs = append(specs, s)
-	}
-	return specs, nil
-}
-
 func windowLine(cfg config.Config, cfgErr error, now time.Time) string {
 	if cfgErr != nil {
 		return "unknown"
 	}
-	specs, err := parseWindows(cfg)
-	if err != nil {
-		return "unknown (" + err.Error() + ")"
-	}
-	if len(specs) == 0 {
-		return "none"
-	}
-	if occ, ok := window.Current(specs, cfg.TimeZone, now); ok {
+	if occ, ok := window.Current(cfg.Windows, cfg.TimeZone, now); ok {
 		return "open until " + occ.End.UTC().Format(time.RFC3339)
 	}
-	if occ, ok := window.Next(specs, cfg.TimeZone, now); ok {
+	if occ, ok := window.Next(cfg.Windows, cfg.TimeZone, now); ok {
 		return "next starts " + occ.Start.UTC().Format(time.RFC3339)
 	}
 	return "none"
@@ -184,8 +165,6 @@ func verifyAll(ctx context.Context, env *cliEnv) []error {
 	if err != nil {
 		errs = append(errs, err)
 		cfg = config.Default()
-	} else if _, err := parseWindows(cfg); err != nil {
-		errs = append(errs, err)
 	}
 	sys, err := env.systemd(ctx)
 	if err != nil {
@@ -224,11 +203,7 @@ func verifyFile(env *cliEnv, file string) error {
 		if err := os.WriteFile(target, data, 0o644); err != nil {
 			return err
 		}
-		cfg, err := config.Load(p)
-		if err == nil {
-			_, err = parseWindows(cfg)
-		}
-		if err != nil {
+		if _, err := config.Load(p); err != nil {
 			return errors.New(strings.ReplaceAll(err.Error(), p.ConfigFile(), file))
 		}
 	case ".hook":

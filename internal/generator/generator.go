@@ -43,22 +43,16 @@ func render(p paths.Paths) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	specs := make([]window.Spec, 0, len(cfg.MaintenanceWindows))
-	var b strings.Builder
-	b.WriteString("[Timer]\nOnCalendar=\n")
-	for _, w := range cfg.MaintenanceWindows {
-		s, err := window.Parse(w)
-		if err != nil {
-			return "", err
-		}
-		specs = append(specs, s)
-		fmt.Fprintf(&b, "OnCalendar=%s\n", window.OnCalendar(s, cfg.TimeZone))
-	}
-	if len(specs) == 0 {
+	if len(cfg.Windows) == 0 {
 		return "", fmt.Errorf("no maintenance windows")
 	}
+	var b strings.Builder
+	b.WriteString("[Timer]\nOnCalendar=\n")
+	for _, w := range cfg.Windows {
+		fmt.Fprintf(&b, "OnCalendar=%s\n", window.OnCalendar(w, cfg.TimeZone))
+	}
 	// Preconditions run before the window gate, so their ceiling is kept free too.
-	delay := window.DefaultRandomizedDelay(specs, cfg.CutoffDuration()+cfg.Timeouts.Precondition)
+	delay := window.DefaultRandomizedDelay(cfg.Windows, cfg.CutoffDuration()+cfg.Timeouts.Precondition)
 	if cfg.RandomizedDelay != nil {
 		delay = *cfg.RandomizedDelay
 	}

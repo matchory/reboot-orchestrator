@@ -48,11 +48,10 @@ type run struct {
 
 	sentinelNotRequired bool
 
+	// windowEnd is the end of the window the run's start falls in, zero
+	// outside one; the first attempt that gets that far binds it.
 	windowBound bool
-	inWindow    bool
 	windowEnd   time.Time
-
-	printed bool
 }
 
 func (r *Runner) log() *slog.Logger {
@@ -67,17 +66,19 @@ func (r *Runner) Run(ctx context.Context, o Options) (rep Report) {
 	if o.Out == nil {
 		o.Out = io.Discard
 	}
+	if o.DryRun {
+		defer func() {
+			if rep.Outcome == Rebooting {
+				fmt.Fprintln(o.Out, "would reboot")
+			} else {
+				fmt.Fprintf(o.Out, "would not reboot: %s: %s\n", rep.Outcome, rep.Reason)
+			}
+		}()
+	}
+	// Runs first, so the report above covers a panic too.
 	defer func() {
 		if v := recover(); v != nil {
 			rep = Report{Failed, fmt.Sprintf("internal error: %v", v)}
-		}
-		if !o.DryRun {
-			return
-		}
-		if rep.Outcome == Rebooting {
-			fmt.Fprintln(o.Out, "would reboot")
-		} else {
-			fmt.Fprintf(o.Out, "would not reboot: %s: %s\n", rep.Outcome, rep.Reason)
 		}
 	}()
 	unlock, err := host.LockRun(r.Paths)
@@ -117,7 +118,7 @@ func (r *Runner) loop(ctx context.Context, rn *run) Report {
 		if rn.o.DryRun || rn.o.IgnoreWindow {
 			return Report{Blocked, "temporary failure: " + rep.Reason}
 		}
-		if !rn.inWindow {
+		if rn.windowEnd.IsZero() {
 			return Report{Blocked, "outside the maintenance window"}
 		}
 		interval := rn.cfg.RetryInterval
@@ -151,9 +152,7 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 		return stop, Report{Failed, "invalid config: " + cfgErr.Error()}
 	}
 	if !rn.windowBound {
-		if err := rn.bindWindow(cfg); err != nil {
-			return stop, Report{Failed, "invalid config: " + err.Error()}
-		}
+		rn.bindWindow(cfg)
 	}
 
 	res, err := sentinel.Check(ctx, r.Paths, cfg.SentinelPaths, cfg.SentinelCommand, SentinelRun(r.Sys, cfg, sysd.SentinelUnit))
@@ -178,9 +177,8 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 	if err != nil {
 		return stop, Report{Blocked, "invalid hooks: " + err.Error()}
 	}
-	if rn.o.DryRun && !rn.printed {
+	if rn.o.DryRun {
 		printHooks(rn.o.Out, hooks, skipped)
-		rn.printed = true
 	}
 	if err := requireHooks(cfg, hooks); err != nil {
 		return stop, Report{Blocked, err.Error()}

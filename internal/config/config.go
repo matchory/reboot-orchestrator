@@ -16,18 +16,18 @@ import (
 )
 
 type Config struct {
-	MaintenanceWindows []string
-	TimeZone           *time.Location
-	RandomizedDelay    *time.Duration // nil: derived from the windows and cutoff
-	RetryInterval      time.Duration
-	Cutoff             *time.Duration // nil: Timeouts.Drain + PreRebootDelay
-	PreRebootDelay     time.Duration
-	RequireHooks       []string
-	SentinelPaths      []string
-	SentinelCommand    []string
-	Timeouts           Timeouts
-	FailOnFailedUnits  bool
-	FleetLock          struct {
+	Windows           []window.Spec
+	TimeZone          *time.Location
+	RandomizedDelay   *time.Duration // nil: derived from the windows and cutoff
+	RetryInterval     time.Duration
+	Cutoff            *time.Duration // nil: Timeouts.Drain + PreRebootDelay
+	PreRebootDelay    time.Duration
+	RequireHooks      []string
+	SentinelPaths     []string
+	SentinelCommand   []string
+	Timeouts          Timeouts
+	FailOnFailedUnits bool
+	FleetLock         struct {
 		URL              string
 		Group            string
 		LockReleaseDelay time.Duration
@@ -47,12 +47,12 @@ var groupRe = regexp.MustCompile(`^[a-zA-Z0-9.-]+$`)
 
 func Default() Config {
 	c := Config{
-		MaintenanceWindows: []string{"01:00 3h"},
-		TimeZone:           time.UTC,
-		RetryInterval:      5 * time.Minute,
-		PreRebootDelay:     40 * time.Second,
-		SentinelPaths:      []string{"/run/reboot-required"},
-		FailOnFailedUnits:  true,
+		Windows:           []window.Spec{{Hour: 1, Length: 3 * time.Hour, Raw: "01:00 3h"}},
+		TimeZone:          time.UTC,
+		RetryInterval:     5 * time.Minute,
+		PreRebootDelay:    40 * time.Second,
+		SentinelPaths:     []string{"/run/reboot-required"},
+		FailOnFailedUnits: true,
 	}
 	c.Timeouts.Precondition = 5 * time.Minute
 	c.Timeouts.Drain = 30 * time.Minute
@@ -138,12 +138,19 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 	}
 	switch id {
 	case "Reboot.MaintenanceWindow":
-		if a.Value != "" {
-			if _, err := window.Parse(a.Value); err != nil {
-				return err
-			}
+		if !seen[id] {
+			c.Windows = nil
+			seen[id] = true
 		}
-		list(&c.MaintenanceWindows, a.Value)
+		if a.Value == "" {
+			c.Windows = nil
+			return nil
+		}
+		w, err := window.Parse(a.Value)
+		if err != nil {
+			return err
+		}
+		c.Windows = append(c.Windows, w)
 	case "Reboot.TimeZone":
 		if a.Value == "" {
 			c.TimeZone = def.TimeZone

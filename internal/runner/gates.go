@@ -132,22 +132,13 @@ func (r *Runner) inhibitorGate(ctx context.Context) (stepResult, Report) {
 }
 
 // bindWindow fixes the run to the window its start falls in.
-func (rn *run) bindWindow(cfg config.Config) error {
-	specs := make([]window.Spec, 0, len(cfg.MaintenanceWindows))
-	for _, w := range cfg.MaintenanceWindows {
-		s, err := window.Parse(w)
-		if err != nil {
-			return err
-		}
-		specs = append(specs, s)
-	}
-	occ, ok := window.Current(specs, cfg.TimeZone, rn.start)
-	rn.windowBound, rn.inWindow, rn.windowEnd = true, ok, occ.End
-	return nil
+func (rn *run) bindWindow(cfg config.Config) {
+	occ, _ := window.Current(cfg.Windows, cfg.TimeZone, rn.start)
+	rn.windowBound, rn.windowEnd = true, occ.End
 }
 
 func (rn *run) windowGate(now time.Time, cutoff time.Duration) (stepResult, Report) {
-	if !rn.inWindow {
+	if rn.windowEnd.IsZero() {
 		return stop, Report{Blocked, "outside the maintenance window"}
 	}
 	if left := rn.windowEnd.Sub(now); left < cutoff {

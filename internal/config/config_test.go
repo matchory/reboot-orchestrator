@@ -27,7 +27,7 @@ const dropin = "etc/reboot-orchestrator/reboot-orchestrator.conf.d/"
 
 func TestDefaultConfig(t *testing.T) {
 	c := Default()
-	if !reflect.DeepEqual(c.MaintenanceWindows, []string{"01:00 3h"}) || c.TimeZone != time.UTC ||
+	if len(c.Windows) != 1 || c.Windows[0].Hour != 1 || c.Windows[0].Length != 3*time.Hour || c.TimeZone != time.UTC ||
 		c.RetryInterval != 5*time.Minute || c.PreRebootDelay != 40*time.Second ||
 		!reflect.DeepEqual(c.SentinelPaths, []string{"/run/reboot-required"}) ||
 		c.Timeouts.Precondition != 5*time.Minute || c.Timeouts.Drain != 30*time.Minute ||
