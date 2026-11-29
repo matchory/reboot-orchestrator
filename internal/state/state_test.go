@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
@@ -218,5 +219,21 @@ func TestLastOutcome(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(s.Dir, "last_outcome"), []byte("{"), 0o644))
 	if _, _, err := s.LastOutcome(); err == nil {
 		t.Fatal("corrupt: no error")
+	}
+}
+
+func TestPendingRestoresAndUnchangedInt(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	must(t, s.AddDrain(DrainRecord{Hook: "b.hook", Seq: 1}))
+	must(t, s.AddDrain(DrainRecord{Hook: "a.hook", Seq: 2}))
+	if got, err := s.PendingRestores(); err != nil || !slices.Equal(got, []string{"b.hook", "a.hook"}) {
+		t.Fatalf("got %v %v", got, err)
+	}
+	must(t, s.SetAnnounced(5))
+	fi, err := os.Stat(filepath.Join(s.Dir, "announced"))
+	must(t, err)
+	must(t, s.SetAnnounced(5))
+	if fi2, err := os.Stat(filepath.Join(s.Dir, "announced")); err != nil || !os.SameFile(fi, fi2) {
+		t.Fatal("unchanged value rewritten")
 	}
 }

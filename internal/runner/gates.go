@@ -80,16 +80,12 @@ func SentinelRun(sys sysd.Systemd, cfg config.Config, unit string) func(context.
 // pendingGate blocks while the previous reboot is unfinished, so a run never
 // takes over or releases what that reboot still holds.
 func pendingGate(st *state.Store) (stepResult, Report) {
-	drains, err := st.Drains()
+	pending, err := st.PendingRestores()
 	if err != nil {
 		return stop, Report{Failed, "reading drain records: " + err.Error()}
 	}
-	if len(drains) > 0 {
-		names := make([]string, len(drains))
-		for i, d := range drains {
-			names[i] = d.Hook
-		}
-		return stop, Report{Blocked, "restore pending: " + strings.Join(names, ", ")}
+	if len(pending) > 0 {
+		return stop, Report{Blocked, "restore pending: " + strings.Join(pending, ", ")}
 	}
 	_, held, err := st.LockHeld()
 	if err != nil {

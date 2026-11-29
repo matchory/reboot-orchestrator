@@ -86,11 +86,11 @@ func (r *Runner) Run(ctx context.Context, o Options) (rep Report) {
 		return Report{Blocked, "another run in progress"}
 	}
 	if err != nil {
-		return Report{Failed, "run lock: " + err.Error()}
+		return Report{Failed, err.Error()}
 	}
 	defer unlock()
 
-	rn := &run{o: o, st: &state.Store{Dir: r.Paths.Abs(r.Paths.StateDir())}, start: r.Clock.Now()}
+	rn := &run{o: o, st: state.Open(r.Paths), start: r.Clock.Now()}
 	rep = r.loop(ctx, rn)
 	if o.DryRun {
 		return rep

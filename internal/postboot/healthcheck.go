@@ -26,11 +26,8 @@ const (
 // success and then releases the fleet lock. On failure the lock stays held.
 func (p *PostBoot) HealthCheck(ctx context.Context) error {
 	unlock, err := host.LockRun(p.Paths)
-	if errors.Is(err, host.ErrLocked) {
-		return errors.New("run in progress")
-	}
 	if err != nil {
-		return fmt.Errorf("run lock: %w", err)
+		return err
 	}
 	defer unlock()
 	cfg, err := config.Load(p.Paths)
@@ -100,16 +97,12 @@ func (p *PostBoot) check(ctx context.Context, cfg config.Config, st *state.Store
 // attempt ends at the first failure. A restore still under way counts as one:
 // the health check service may start while the restore service still runs.
 func (p *PostBoot) attempt(ctx context.Context, cfg config.Config, st *state.Store) error {
-	drains, err := st.Drains()
+	pending, err := st.PendingRestores()
 	if err != nil {
 		return fmt.Errorf("reading drain records: %w", err)
 	}
-	if len(drains) > 0 {
-		names := make([]string, len(drains))
-		for i, d := range drains {
-			names[i] = d.Hook
-		}
-		return errors.New("restore pending: " + strings.Join(names, ", "))
+	if len(pending) > 0 {
+		return errors.New("restore pending: " + strings.Join(pending, ", "))
 	}
 	if cfg.FailOnFailedUnits {
 		units, err := p.Sys.FailedServices(ctx)
@@ -214,18 +207,11 @@ func (p *PostBoot) writeMetrics(cfg config.Config, success bool, lastOK *int64) 
 	if success {
 		v = 1
 	}
-	gauge := func(name, help string, v float64) metrics.Family {
-		return metrics.Family{Name: name, Help: help, Samples: []metrics.Sample{{Name: name, Value: v}}}
-	}
-	fams := []metrics.Family{gauge("reboot_orchestrator_health_check_success", "Last health check (0/1)", v)}
+	fams := []metrics.Family{metrics.Gauge("reboot_orchestrator_health_check_success", "Last health check (0/1)", v)}
 	if lastOK != nil {
-		fams = append(fams, gauge("reboot_orchestrator_last_health_check_success_timestamp_seconds", "Last successful health check", float64(*lastOK)))
+		fams = append(fams, metrics.Gauge("reboot_orchestrator_last_health_check_success_timestamp_seconds", "Last successful health check", float64(*lastOK)))
 	}
-	dir := ""
-	if cfg.TextfileDirectory != "" {
-		dir = p.Paths.Abs(cfg.TextfileDirectory)
-	}
-	if err := metrics.WriteTextfile(dir, metricsFile, fams); err != nil {
+	if err := metrics.WriteTextfile(cfg.TextfileDir(p.Paths), metricsFile, fams); err != nil {
 		p.log().Error("writing metrics", "err", err)
 	}
 }

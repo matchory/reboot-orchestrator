@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
@@ -92,7 +93,7 @@ func TestRestoreAndHealthCheckDoNotDelayBoot(t *testing.T) {
 	}
 	// A recorded drain whose restore takes 30s: starting the service returns
 	// at once instead of holding up multi-user.target.
-	st := state.Store{Dir: "/var/lib/reboot-orchestrator"}
+	st := state.Open(paths.Paths{})
 	rec := state.DrainRecord{Hook: "slow.hook", Restore: sysd.ExecSpec{
 		Unit:    hook.TransientUnitName(hook.Drain, "restore", "slow.hook"),
 		Argv:    []string{"/bin/sleep", "30"},

@@ -4,6 +4,7 @@ package host
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,24 +14,24 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 )
 
-var ErrLocked = errors.New("locked")
+var ErrLocked = errors.New("run in progress")
 
 // LockRun takes the run lock without waiting; ErrLocked if another command holds it.
 func LockRun(p paths.Paths) (unlock func(), err error) {
 	dir := p.Abs(p.RunDir())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("run lock: %w", err)
 	}
 	f, err := os.OpenFile(filepath.Join(dir, "run.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("run lock: %w", err)
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, ErrLocked
 		}
-		return nil, err
+		return nil, fmt.Errorf("run lock: %w", err)
 	}
 	return func() { f.Close() }, nil
 }

@@ -70,16 +70,12 @@ func cmdStatus(ctx context.Context, env *cliEnv, args []string) int {
 
 	fmt.Fprintf(out, "maintenance window: %s\n", windowLine(cfg, cfgErr, env.Clock.Now()))
 
-	if drains, err := st.Drains(); err != nil {
+	if pending, err := st.PendingRestores(); err != nil {
 		fmt.Fprintf(out, "pending restores: unknown (%v)\n", err)
-	} else if len(drains) == 0 {
+	} else if len(pending) == 0 {
 		fmt.Fprintln(out, "pending restores: none")
 	} else {
-		names := make([]string, len(drains))
-		for i, d := range drains {
-			names[i] = d.Hook
-		}
-		fmt.Fprintf(out, "pending restores: %s\n", strings.Join(names, ", "))
+		fmt.Fprintf(out, "pending restores: %s\n", strings.Join(pending, ", "))
 	}
 
 	fmt.Fprintf(out, "last outcome: %s\n", lastOutcome(st))
@@ -260,9 +256,6 @@ func cmdMetrics(ctx context.Context, env *cliEnv, args []string) int {
 	if err != nil {
 		return env.fail("reading pause state: %v", err)
 	}
-	gauge := func(name, help string, v float64) metrics.Family {
-		return metrics.Family{Name: name, Help: help, Samples: []metrics.Sample{{Name: name, Value: v}}}
-	}
 	b2f := func(b bool) float64 {
 		if b {
 			return 1
@@ -270,16 +263,10 @@ func cmdMetrics(ctx context.Context, env *cliEnv, args []string) int {
 		return 0
 	}
 	fams := []metrics.Family{
-		gauge("reboot_orchestrator_enabled", "Timer enabled and active", b2f(enabled)),
-		gauge("reboot_orchestrator_paused", "Paused by an operator", b2f(paused)),
+		metrics.Gauge("reboot_orchestrator_enabled", "Timer enabled and active", b2f(enabled)),
+		metrics.Gauge("reboot_orchestrator_paused", "Paused by an operator", b2f(paused)),
 	}
-	write := func() error {
-		dir := ""
-		if cfg.TextfileDirectory != "" {
-			dir = env.Paths.Abs(cfg.TextfileDirectory)
-		}
-		return metrics.WriteTextfile(dir, statusMetricsFile, fams)
-	}
+	write := func() error { return metrics.WriteTextfile(cfg.TextfileDir(env.Paths), statusMetricsFile, fams) }
 	res, err := sentinel.Check(ctx, env.Paths, cfg.SentinelPaths, cfg.SentinelCommand, runner.SentinelRun(sys, cfg, sysd.SentinelMetricsUnit))
 	if err != nil {
 		// The reboot_required gauges are left out rather than guessed, but
@@ -297,8 +284,8 @@ func cmdMetrics(ctx context.Context, env *cliEnv, args []string) int {
 		return env.fail("reading reboot required since: %v", err)
 	}
 	fams = append(fams,
-		gauge("reboot_orchestrator_reboot_required", "The reboot sentinel says a reboot is required", b2f(res == sentinel.Required)),
-		gauge("reboot_orchestrator_reboot_required_since_timestamp_seconds", "First sighting of the required reboot, 0 when not required", float64(since)),
+		metrics.Gauge("reboot_orchestrator_reboot_required", "The reboot sentinel says a reboot is required", b2f(res == sentinel.Required)),
+		metrics.Gauge("reboot_orchestrator_reboot_required_since_timestamp_seconds", "First sighting of the required reboot, 0 when not required", float64(since)),
 	)
 	if err := write(); err != nil {
 		return env.fail("writing metrics: %v", err)

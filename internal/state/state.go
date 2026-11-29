@@ -15,6 +15,7 @@ import (
 
 	"github.com/matchory/reboot-orchestrator/internal/atomicfile"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
@@ -22,6 +23,8 @@ import (
 // the zero value; an unreadable or unparsable one is an error so callers fail
 // closed.
 type Store struct{ Dir string }
+
+func Open(p paths.Paths) *Store { return &Store{Dir: p.Abs(p.StateDir())} }
 
 type DrainRecord struct {
 	Hook    string
@@ -85,6 +88,9 @@ func (s *Store) getInt(name string) (int64, error) {
 }
 
 func (s *Store) setInt(name string, v int64) error {
+	if old, ok, err := s.readInt(name); err == nil && ok && old == v {
+		return nil
+	}
 	return s.write(name, []byte(strconv.FormatInt(v, 10)+"\n"))
 }
 
@@ -184,6 +190,16 @@ func (s *Store) RemoveDrain(name string) error {
 		return fmt.Errorf("invalid hook name %q", name)
 	}
 	return s.remove(filepath.Join("drained", name))
+}
+
+// PendingRestores names the hooks with a drain record, by Seq ascending.
+func (s *Store) PendingRestores() ([]string, error) {
+	recs, err := s.Drains()
+	names := make([]string, len(recs))
+	for i, r := range recs {
+		names[i] = r.Hook
+	}
+	return names, err
 }
 
 // Drains returns the records by Seq ascending.

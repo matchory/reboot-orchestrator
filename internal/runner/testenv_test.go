@@ -79,7 +79,7 @@ func (e *env) config(body string) { e.write(e.p.ConfigFile(), body) }
 
 func (e *env) hook(name, body string) { e.write("/etc/reboot-orchestrator/hooks/"+name, body) }
 
-func (e *env) store() *state.Store { return &state.Store{Dir: e.p.Abs(e.p.StateDir())} }
+func (e *env) store() *state.Store { return state.Open(e.p) }
 
 func (e *env) runner() *Runner {
 	r := &Runner{Paths: e.p, Sys: e.sys, Clock: e.clock, Log: slog.New(slog.NewTextHandler(&e.log, nil)), FleetLock: e.fleet}

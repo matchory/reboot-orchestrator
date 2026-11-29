@@ -94,7 +94,7 @@ func (e *env) config(extra string) { e.write(e.p.ConfigFile(), baseConfig+extra)
 
 func (e *env) hook(name, body string) { e.write("/etc/reboot-orchestrator/hooks/"+name, body) }
 
-func (e *env) store() *state.Store { return &state.Store{Dir: e.p.Abs(e.p.StateDir())} }
+func (e *env) store() *state.Store { return state.Open(e.p) }
 
 func (e *env) postBoot() *PostBoot {
 	pb := &PostBoot{Paths: e.p, Sys: e.sys, Clock: e.clock, Log: slog.New(slog.NewTextHandler(&e.log, nil))}

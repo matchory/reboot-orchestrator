@@ -33,6 +33,11 @@ var (
 	helpEscaper  = strings.NewReplacer(`\`, `\\`, "\n", `\n`)
 )
 
+// Gauge is a family of one unlabelled sample.
+func Gauge(name, help string, v float64) Family {
+	return Family{Name: name, Help: help, Samples: []Sample{{Name: name, Value: v}}}
+}
+
 // WriteTextfile is a no-op when dir is empty or missing. The file appears
 // atomically so a scrape never reads a partial one, and durably: the
 // "rebooting" metrics are written right before the reboot.

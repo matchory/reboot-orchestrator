@@ -43,7 +43,7 @@ func (p *PostBoot) exec() hookexec.Exec {
 }
 
 func (p *PostBoot) store() *state.Store {
-	return &state.Store{Dir: p.Paths.Abs(p.Paths.StateDir())}
+	return state.Open(p.Paths)
 }
 
 // Restore undoes every recorded drain, most recent first, from the command
@@ -51,11 +51,8 @@ func (p *PostBoot) store() *state.Store {
 // It refuses while a run is in progress, whose own abort restores its drains.
 func (p *PostBoot) Restore(ctx context.Context) error {
 	unlock, err := host.LockRun(p.Paths)
-	if errors.Is(err, host.ErrLocked) {
-		return errors.New("run in progress")
-	}
 	if err != nil {
-		return fmt.Errorf("run lock: %w", err)
+		return err
 	}
 	// Not held while restoring: a run that starts meanwhile blocks on the
 	// drain records.

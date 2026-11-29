@@ -69,6 +69,14 @@ func (c Config) CutoffDuration() time.Duration {
 	return c.Timeouts.Drain + c.PreRebootDelay
 }
 
+// TextfileDir is the metrics directory as an OS path, "" when unset.
+func (c Config) TextfileDir(p paths.Paths) string {
+	if c.TextfileDirectory == "" {
+		return ""
+	}
+	return p.Abs(c.TextfileDirectory)
+}
+
 // Load applies the base file and drop-ins over the defaults. A list key's
 // first assignment replaces its default; an empty assignment clears it.
 func Load(p paths.Paths) (Config, error) {

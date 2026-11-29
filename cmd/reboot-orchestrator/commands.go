@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"strings"
@@ -18,7 +17,7 @@ import (
 )
 
 func (e *cliEnv) store() *state.Store {
-	return &state.Store{Dir: e.Paths.Abs(e.Paths.StateDir())}
+	return state.Open(e.Paths)
 }
 
 func (e *cliEnv) fail(format string, a ...any) int {
@@ -162,11 +161,8 @@ func cmdUnpause(ctx context.Context, env *cliEnv, args []string) int {
 // on; the caller releases it. Exit code -1 means it is held.
 func (e *cliEnv) lockIdle() (unlock func(), code int) {
 	unlock, err := host.LockRun(e.Paths)
-	if errors.Is(err, host.ErrLocked) {
-		return nil, e.fail("run in progress")
-	}
 	if err != nil {
-		return nil, e.fail("run lock: %v", err)
+		return nil, e.fail("%v", err)
 	}
 	return unlock, -1
 }

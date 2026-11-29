@@ -69,7 +69,7 @@ func (e *tenv) write(logical, content string) {
 }
 
 func (e *tenv) store() *state.Store {
-	return &state.Store{Dir: e.env.Paths.Abs(e.env.Paths.StateDir())}
+	return state.Open(e.env.Paths)
 }
 
 func (e *tenv) do(args ...string) int {

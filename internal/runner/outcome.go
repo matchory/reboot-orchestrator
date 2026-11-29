@@ -66,11 +66,8 @@ func (r *Runner) recordOutcome(st *state.Store, rep Report) {
 // it when metrics are off.
 func (r *Runner) writeMetrics(cfg config.Config, st *state.Store, rep Report) {
 	r.recordOutcome(st, rep)
-	gauge := func(name, help string, v float64) metrics.Family {
-		return metrics.Family{Name: name, Help: help, Samples: []metrics.Sample{{Name: name, Value: v}}}
-	}
 	fams := []metrics.Family{
-		gauge("reboot_orchestrator_last_run_timestamp_seconds", "Last run", float64(r.Clock.Now().Unix())),
+		metrics.Gauge("reboot_orchestrator_last_run_timestamp_seconds", "Last run", float64(r.Clock.Now().Unix())),
 		{
 			Name: "reboot_orchestrator_last_outcome",
 			Help: "Outcome of the last run: rebooting, not_required, paused, blocked, window_closed, announced, failed",
@@ -84,23 +81,19 @@ func (r *Runner) writeMetrics(cfg config.Config, st *state.Store, rep Report) {
 	if n, err := st.ConsecutiveUnsuccessful(); err != nil {
 		r.log().Error("reading unsuccessful runs counter", "err", err)
 	} else {
-		fams = append(fams, gauge("reboot_orchestrator_consecutive_unsuccessful_runs", "Runs in a row that ended blocked or failed with a reboot required", float64(n)))
+		fams = append(fams, metrics.Gauge("reboot_orchestrator_consecutive_unsuccessful_runs", "Runs in a row that ended blocked or failed with a reboot required", float64(n)))
 	}
 	if v, err := st.Announced(); err != nil {
 		r.log().Error("reading announce time", "err", err)
 	} else {
-		fams = append(fams, gauge("reboot_orchestrator_announced_timestamp_seconds", "Last announce", float64(v)))
+		fams = append(fams, metrics.Gauge("reboot_orchestrator_announced_timestamp_seconds", "Last announce", float64(v)))
 	}
 	if v, err := st.LastReboot(); err != nil {
 		r.log().Error("reading last reboot time", "err", err)
 	} else {
-		fams = append(fams, gauge("reboot_orchestrator_last_reboot_timestamp_seconds", "Last reboot started", float64(v)))
+		fams = append(fams, metrics.Gauge("reboot_orchestrator_last_reboot_timestamp_seconds", "Last reboot started", float64(v)))
 	}
-	dir := ""
-	if cfg.TextfileDirectory != "" {
-		dir = r.Paths.Abs(cfg.TextfileDirectory)
-	}
-	if err := metrics.WriteTextfile(dir, runMetricsFile, fams); err != nil {
+	if err := metrics.WriteTextfile(cfg.TextfileDir(r.Paths), runMetricsFile, fams); err != nil {
 		r.log().Error("writing metrics", "err", err)
 	}
 }
