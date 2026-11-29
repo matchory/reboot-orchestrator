@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,10 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/sysd/fake"
 )
 
-const textfileDir = "/var/lib/node_exporter/textfile"
+const (
+	textfileDir = "/var/lib/node_exporter/textfile"
+	bootID      = "0b3c5f0e-6a9d-4c1e-9f7a-2d4b8e1c3a50"
+)
 
 type env struct {
 	t     *testing.T
@@ -25,6 +29,8 @@ type env struct {
 	wrap  sysd.Systemd // replaces sys in the runner when set
 	clock *sleepClock
 	out   bytes.Buffer
+	fleet FleetLocker
+	log   bytes.Buffer
 }
 
 // sleepClock lets a test change the world while the runner waits to retry.
@@ -51,6 +57,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e.config("[Reboot]\nMaintenanceWindow=01:00 3h\n[Metrics]\nTextfileDirectory=" + textfileDir + "\n")
 	e.write("/run/reboot-required", "")
+	e.write(e.p.BootIDFile(), bootID+"\n")
 	if err := os.MkdirAll(e.p.Abs(textfileDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +82,7 @@ func (e *env) hook(name, body string) { e.write("/etc/reboot-orchestrator/hooks/
 func (e *env) store() *state.Store { return &state.Store{Dir: e.p.Abs(e.p.StateDir())} }
 
 func (e *env) runner() *Runner {
-	r := &Runner{Paths: e.p, Sys: e.sys, Clock: e.clock}
+	r := &Runner{Paths: e.p, Sys: e.sys, Clock: e.clock, Log: slog.New(slog.NewTextHandler(&e.log, nil)), FleetLock: e.fleet}
 	if e.wrap != nil {
 		r.Sys = e.wrap
 	}

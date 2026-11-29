@@ -118,7 +118,7 @@ func TestInhibitorRetries(t *testing.T) {
 	e.clock.onSleep = func(int) { e.sys.Update(func(f *fake.Systemd) { f.InhibitorsList = nil }) }
 	r := e.run(Options{})
 	want(t, r, Rebooting, "rebooting now")
-	if !slices.Equal(e.clock.Sleeps, []time.Duration{5 * time.Minute}) {
+	if !slices.Equal(e.clock.Sleeps, []time.Duration{5 * time.Minute, 40 * time.Second}) {
 		t.Fatalf("sleeps %v", e.clock.Sleeps)
 	}
 }
@@ -139,7 +139,7 @@ func TestPrecondition75Retries(t *testing.T) {
 	e.hook("x.hook", preHook)
 	e.exitCodes(75, 0)
 	want(t, e.run(Options{}), Rebooting, "rebooting now")
-	if len(e.clock.Sleeps) != 1 || len(e.calls("run "+preUnit)) != 2 {
+	if len(e.clock.Sleeps) != 2 || len(e.calls("run "+preUnit)) != 2 {
 		t.Fatalf("sleeps %v calls %v", e.clock.Sleeps, e.sys.CallLog())
 	}
 }

@@ -221,11 +221,6 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 	return r.commit(ctx, rn, cfg, hooks[hook.Drain], hooks[hook.Stop])
 }
 
-// commit runs §7.4 steps 8–11: fleet lock, drains, announce, stop, reboot.
-func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains, stops []hook.Hook) (stepResult, Report) {
-	return stop, Report{Rebooting, "rebooting now"}
-}
-
 func printHooks(w io.Writer, hooks map[hook.Phase][]hook.Hook) {
 	for _, ph := range phases {
 		fmt.Fprintf(w, "%s:\n", ph)

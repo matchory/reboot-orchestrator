@@ -1,0 +1,372 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
+	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/sysd"
+	"github.com/matchory/reboot-orchestrator/internal/sysd/fake"
+)
+
+const stopHook = "[Hook]\nPhase=stop\nUnit=pg.service\n"
+
+var restoreUnit = hook.TransientUnitName(hook.Drain, "restore", "d.hook")
+
+// actions returns the calls that change the host, in order.
+func (e *env) actions() []string {
+	var out []string
+	for _, c := range e.sys.CallLog() {
+		for _, p := range []string{"run ", "stopbatch ", "start ", "reboot"} {
+			if strings.HasPrefix(c, p) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+func wantActions(t *testing.T, e *env, want ...string) {
+	t.Helper()
+	if got := e.actions(); !slices.Equal(got, want) {
+		t.Fatalf("actions\n%q\nwant\n%q", got, want)
+	}
+}
+
+func (e *env) drainHooks() []string {
+	e.t.Helper()
+	ds, err := e.store().Drains()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var names []string
+	for _, d := range ds {
+		names = append(names, d.Hook)
+	}
+	return names
+}
+
+type fakeLock struct {
+	mu    sync.Mutex
+	pre   []error
+	calls []string
+}
+
+func (l *fakeLock) PreReboot(context.Context) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, "pre-reboot")
+	if len(l.pre) == 0 {
+		return nil
+	}
+	err := l.pre[0]
+	l.pre = l.pre[1:]
+	return err
+}
+
+func (l *fakeLock) SteadyState(context.Context) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, "steady-state")
+	return nil
+}
+
+// hookedSys runs callbacks before StopBatch and Reboot.
+type hookedSys struct {
+	*fake.Systemd
+	beforeStop, beforeReboot func()
+}
+
+func (s hookedSys) StopBatch(ctx context.Context, units []string) ([]string, error) {
+	if s.beforeStop != nil {
+		s.beforeStop()
+	}
+	return s.Systemd.StopBatch(ctx, units)
+}
+
+func (s hookedSys) Reboot(ctx context.Context) error {
+	if s.beforeReboot != nil {
+		s.beforeReboot()
+	}
+	return s.Systemd.Reboot(ctx)
+}
+
+func TestHappyPathReboots(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.hook("s.hook", stopHook)
+	want(t, e.run(Options{}), Rebooting, "rebooting now")
+	wantActions(t, e, "run "+drainUnit+" /usr/bin/drain", "stopbatch pg.service", "reboot")
+	st := e.store()
+	if v, err := st.LastReboot(); err != nil || v != at(1, 30).Add(40*time.Second).Unix() {
+		t.Fatalf("last reboot %d %v", v, err)
+	}
+	if v, err := st.BootID(); err != nil || v != bootID {
+		t.Fatalf("boot id %q %v", v, err)
+	}
+	ds, err := st.Drains()
+	if err != nil || len(ds) != 1 {
+		t.Fatalf("drains %+v %v", ds, err)
+	}
+	r := ds[0].Restore
+	wantEnv := []string{
+		"REBOOT_ORCHESTRATOR_PHASE=drain",
+		"REBOOT_ORCHESTRATOR_ACTION=restore",
+		"REBOOT_ORCHESTRATOR_REASON_FILE=/run/reboot-orchestrator/reason/" + restoreUnit,
+	}
+	if ds[0].Hook != "d.hook" || r.Unit != restoreUnit || !slices.Equal(r.Argv, []string{"/usr/bin/restore"}) ||
+		!slices.Equal(r.Env, wantEnv) || r.Timeout != 30*time.Minute || r.StateDirectory != "reboot-orchestrator/hooks/d.hook" {
+		t.Fatalf("record %+v", ds[0])
+	}
+	if e.counter() != 0 {
+		t.Fatalf("counter %d", e.counter())
+	}
+}
+
+func TestDrainSpec(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook+"TimeoutSec=90s\nEnvironmentFile=/etc/default/d\n")
+	var got sysd.ExecSpec
+	e.sys.OnRun = func(s sysd.ExecSpec) (sysd.ExecResult, error) {
+		if s.Unit == drainUnit {
+			got = s
+		}
+		return sysd.ExecResult{}, nil
+	}
+	e.run(Options{})
+	wantEnv := []string{
+		"REBOOT_ORCHESTRATOR_PHASE=drain",
+		"REBOOT_ORCHESTRATOR_ACTION=start",
+		"REBOOT_ORCHESTRATOR_REASON_FILE=/run/reboot-orchestrator/reason/" + drainUnit,
+	}
+	if !slices.Equal(got.Argv, []string{"/usr/bin/drain"}) || !slices.Equal(got.Env, wantEnv) ||
+		got.Timeout != 90*time.Second || got.EnvironmentFile != "/etc/default/d" ||
+		got.StateDirectory != "reboot-orchestrator/hooks/d.hook" {
+		t.Fatalf("spec %+v", got)
+	}
+	ds, _ := e.store().Drains()
+	if len(ds) != 1 || ds[0].Restore.Timeout != 90*time.Second || ds[0].Restore.EnvironmentFile != "/etc/default/d" {
+		t.Fatalf("record %+v", ds)
+	}
+}
+
+func TestAnnounceBeforeStop(t *testing.T) {
+	e := newEnv(t)
+	e.hook("s.hook", stopHook)
+	e.clock.onSleep = func(int) {
+		if got := e.metric("reboot_orchestrator_last_outcome"); got != `reboot_orchestrator_last_outcome{outcome="announced",reason="gates passed"} 1` {
+			t.Errorf("during delay: %q", got)
+		}
+		if len(e.calls("stopbatch")) != 0 {
+			t.Error("stopped before the delay")
+		}
+	}
+	want(t, e.run(Options{}), Rebooting, "rebooting now")
+	if !slices.Equal(e.clock.Sleeps, []time.Duration{40 * time.Second}) {
+		t.Fatalf("sleeps %v", e.clock.Sleeps)
+	}
+	if v, err := e.store().Announced(); err != nil || v != at(1, 30).Unix() {
+		t.Fatalf("announced %d %v", v, err)
+	}
+}
+
+func TestDrainFailRestoresItself(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.hook("s.hook", stopHook)
+	e.sys.Results = map[string][]sysd.ExecResult{drainUnit: {{ExitCode: 3}}}
+	want(t, e.run(Options{}), Failed, "drain d.hook exited 3")
+	wantActions(t, e, "run "+drainUnit+" /usr/bin/drain", "run "+restoreUnit+" /usr/bin/restore")
+	if d := e.drainHooks(); len(d) != 0 {
+		t.Fatalf("drain records %v", d)
+	}
+}
+
+func TestDrainTimeoutRestores(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.sys.Results = map[string][]sysd.ExecResult{drainUnit: {{TimedOut: true}}}
+	want(t, e.run(Options{}), Failed, "drain d.hook killed after 1800s")
+	wantActions(t, e, "run "+drainUnit+" /usr/bin/drain", "run "+restoreUnit+" /usr/bin/restore")
+}
+
+func TestFailedRestoreKeepsRecord(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.sys.Results = map[string][]sysd.ExecResult{drainUnit: {{ExitCode: 3}}, restoreUnit: {{ExitCode: 1}}}
+	want(t, e.run(Options{}), Failed, "drain d.hook exited 3")
+	if d := e.drainHooks(); !slices.Equal(d, []string{"d.hook"}) {
+		t.Fatalf("drain records %v", d)
+	}
+}
+
+func TestDrain75RestoresAndRetries(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.sys.Results = map[string][]sysd.ExecResult{drainUnit: {{ExitCode: 75}, {ExitCode: 0}}}
+	want(t, e.run(Options{}), Rebooting, "rebooting now")
+	wantActions(t, e,
+		"run "+drainUnit+" /usr/bin/drain", "run "+restoreUnit+" /usr/bin/restore",
+		"run "+drainUnit+" /usr/bin/drain", "reboot")
+	if !slices.Equal(e.clock.Sleeps, []time.Duration{5 * time.Minute, 40 * time.Second}) {
+		t.Fatalf("sleeps %v", e.clock.Sleeps)
+	}
+}
+
+func TestTwoDrainsSecondFailsBothRestoredReverse(t *testing.T) {
+	e := newEnv(t)
+	e.hook("a.hook", "[Hook]\nPhase=drain\nExecStart=/usr/bin/drain-a\nExecRestore=/usr/bin/restore-a\n")
+	e.hook("b.hook", "[Hook]\nPhase=drain\nAfter=a.hook\nExecStart=/usr/bin/drain-b\nExecRestore=/usr/bin/restore-b\n")
+	unit := func(action, name string) string { return hook.TransientUnitName(hook.Drain, action, name) }
+	e.sys.Results = map[string][]sysd.ExecResult{unit("start", "b.hook"): {{ExitCode: 1}}}
+	want(t, e.run(Options{}), Failed, "drain b.hook exited 1")
+	wantActions(t, e,
+		"run "+unit("start", "a.hook")+" /usr/bin/drain-a",
+		"run "+unit("start", "b.hook")+" /usr/bin/drain-b",
+		"run "+unit("restore", "b.hook")+" /usr/bin/restore-b",
+		"run "+unit("restore", "a.hook")+" /usr/bin/restore-a")
+}
+
+func TestStopFailStartsStoppedAndRestores(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.hook("s.hook", "[Hook]\nPhase=stop\nUnit=a.service\n")
+	e.hook("t.hook", "[Hook]\nPhase=stop\nUnit=b.service\n")
+	e.sys.StopBatchFails = true
+	want(t, e.run(Options{}), Failed, "stop failed: fake: stop batch failed")
+	wantActions(t, e,
+		"run "+drainUnit+" /usr/bin/drain", "stopbatch a.service,b.service",
+		"start a.service", "run "+restoreUnit+" /usr/bin/restore")
+}
+
+func TestRebootRefusedRestoresEverything(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.hook("s.hook", stopHook)
+	st := e.store()
+	if err := st.SetLastReboot(100); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetConsecutiveUnsuccessful(2); err != nil {
+		t.Fatal(err)
+	}
+	e.sys.RebootErr = errors.New("access denied")
+	want(t, e.run(Options{}), Failed, "reboot refused: access denied")
+	wantActions(t, e,
+		"run "+drainUnit+" /usr/bin/drain", "stopbatch pg.service", "reboot",
+		"start pg.service", "run "+restoreUnit+" /usr/bin/restore")
+	if v, err := st.LastReboot(); err != nil || v != 100 {
+		t.Fatalf("last reboot %d %v", v, err)
+	}
+	if e.counter() != 3 {
+		t.Fatalf("counter %d", e.counter())
+	}
+}
+
+func TestRebootRefusedFirstEverClearsLastReboot(t *testing.T) {
+	e := newEnv(t)
+	e.sys.RebootErr = errors.New("access denied")
+	want(t, e.run(Options{}), Failed, "reboot refused: access denied")
+	if v, err := e.store().LastReboot(); err != nil || v != 0 {
+		t.Fatalf("last reboot %d %v", v, err)
+	}
+	if e.metric("reboot_orchestrator_last_reboot_timestamp_seconds") != "reboot_orchestrator_last_reboot_timestamp_seconds 0" {
+		t.Fatalf("metric %q", e.metric("reboot_orchestrator_last_reboot_timestamp_seconds"))
+	}
+}
+
+func TestMetricsWrittenBeforeReboot(t *testing.T) {
+	e := newEnv(t)
+	if err := e.store().SetConsecutiveUnsuccessful(2); err != nil {
+		t.Fatal(err)
+	}
+	var outcome, counter string
+	e.wrap = hookedSys{Systemd: e.sys, beforeReboot: func() {
+		outcome = e.metric("reboot_orchestrator_last_outcome")
+		counter = e.metric("reboot_orchestrator_consecutive_unsuccessful_runs")
+	}}
+	e.run(Options{})
+	if outcome != `reboot_orchestrator_last_outcome{outcome="rebooting",reason="rebooting now"} 1` ||
+		counter != "reboot_orchestrator_consecutive_unsuccessful_runs 0" {
+		t.Fatalf("at reboot: %q %q", outcome, counter)
+	}
+}
+
+func TestInhibitorAppearsBeforeReboot(t *testing.T) {
+	e := newEnv(t)
+	e.hook("s.hook", stopHook)
+	e.wrap = hookedSys{Systemd: e.sys, beforeStop: func() {
+		e.sys.Update(func(f *fake.Systemd) {
+			f.InhibitorsList = []sysd.Inhibitor{{What: "shutdown", Who: "backup", Why: "copying", Mode: "block"}}
+		})
+	}}
+	want(t, e.run(Options{}), Failed, "reboot refused: inhibitor backup: copying")
+	wantActions(t, e, "stopbatch pg.service", "start pg.service")
+}
+
+func TestFleetLockBusyRetries(t *testing.T) {
+	e := newEnv(t)
+	fl := &fakeLock{pre: []error{&fleetlock.Error{Status: 500, Kind: "failed_lock"}, nil}}
+	e.fleet = fl
+	want(t, e.run(Options{}), Rebooting, "rebooting now")
+	if !slices.Equal(fl.calls, []string{"pre-reboot", "pre-reboot"}) {
+		t.Fatalf("lock calls %v", fl.calls)
+	}
+	if !strings.Contains(e.log.String(), `reason="fleet lock: failed_lock"`) {
+		t.Fatalf("log %s", e.log.String())
+	}
+	if _, ok, err := e.store().LockHeld(); err != nil || !ok {
+		t.Fatalf("lock not recorded: %v", err)
+	}
+}
+
+func TestFleetLockWithoutKind(t *testing.T) {
+	e := newEnv(t)
+	e.fleet = &fakeLock{pre: []error{&fleetlock.Error{Status: 502}, nil}}
+	want(t, e.run(Options{}), Rebooting, "rebooting now")
+	if !strings.Contains(e.log.String(), `reason="fleet lock: HTTP 502"`) {
+		t.Fatalf("log %s", e.log.String())
+	}
+}
+
+func TestFleetLockReleasedOnDrainFail(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	fl := &fakeLock{}
+	e.fleet = fl
+	e.sys.Results = map[string][]sysd.ExecResult{drainUnit: {{ExitCode: 3}}}
+	want(t, e.run(Options{}), Failed, "drain d.hook exited 3")
+	if !slices.Equal(fl.calls, []string{"pre-reboot", "steady-state"}) {
+		t.Fatalf("lock calls %v", fl.calls)
+	}
+	if _, ok, err := e.store().LockHeld(); err != nil || ok {
+		t.Fatalf("lock record kept: %v", err)
+	}
+}
+
+func TestStopSetIncludesTargetMembers(t *testing.T) {
+	e := newEnv(t)
+	e.hook("s.hook", stopHook)
+	e.sys.Wants = map[string][]string{"reboot-orchestrator-stop.target": {"app.service"}}
+	want(t, e.run(Options{}), Rebooting, "rebooting now")
+	if got := e.calls("stopbatch"); !slices.Equal(got, []string{"stopbatch app.service,pg.service"}) {
+		t.Fatalf("calls %v", e.sys.CallLog())
+	}
+}
+
+func TestMissingBootIDFailsBeforeChanges(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.write(e.p.BootIDFile(), "")
+	r := e.run(Options{})
+	if r.Outcome != Failed || !strings.Contains(r.Reason, "boot id") {
+		t.Fatalf("got %+v", r)
+	}
+	wantActions(t, e)
+}

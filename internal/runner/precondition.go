@@ -25,39 +25,46 @@ func (r *Runner) runPrecondition(ctx context.Context, cfg config.Config, h hook.
 	if h.FromTarget {
 		return r.runPreconditionUnit(ctx, h.Name, ceiling)
 	}
-	unit := hook.TransientUnitName(hook.Precondition, "start", h.Name)
-	reasonFile, err := r.prepareReason(unit, h.User, h.Group)
+	spec := r.hookSpec(h, "start", h.ExecStart, ceiling)
+	reasonFile, err := r.prepareReason(spec.Unit, h.User, h.Group)
 	if err != nil {
 		return stop, Report{Blocked, fmt.Sprintf("precondition %s: %v", h.Name, err)}
 	}
+	res, err := r.Sys.RunTransient(ctx, spec)
+	if err != nil {
+		return stop, Report{Failed, fmt.Sprintf("precondition %s: %v", h.Name, err)}
+	}
+	switch {
+	case res.TimedOut:
+		return r.preconditionFailed(h.Name, reasonFile, false, "killed after "+seconds(spec.Timeout))
+	case res.ExitCode != 0:
+		return r.preconditionFailed(h.Name, reasonFile, res.ExitCode == 75, fmt.Sprintf("exited %d", res.ExitCode))
+	}
+	return proceed, Report{}
+}
+
+// hookSpec is the transient unit that runs one action of a .hook file, its
+// timeout capped by the phase's ceiling.
+func (r *Runner) hookSpec(h hook.Hook, action string, argv []string, ceiling time.Duration) sysd.ExecSpec {
+	unit := hook.TransientUnitName(h.Phase, action, h.Name)
 	timeout := ceiling
 	if h.Timeout > 0 && h.Timeout < ceiling {
 		timeout = h.Timeout
 	}
-	res, err := r.Sys.RunTransient(ctx, sysd.ExecSpec{
+	return sysd.ExecSpec{
 		Unit: unit,
-		Argv: h.ExecStart,
+		Argv: argv,
 		Env: []string{
-			"REBOOT_ORCHESTRATOR_PHASE=precondition",
-			"REBOOT_ORCHESTRATOR_ACTION=start",
-			"REBOOT_ORCHESTRATOR_REASON_FILE=" + reasonFile,
+			"REBOOT_ORCHESTRATOR_PHASE=" + string(h.Phase),
+			"REBOOT_ORCHESTRATOR_ACTION=" + action,
+			"REBOOT_ORCHESTRATOR_REASON_FILE=" + r.reasonPath(unit),
 		},
 		EnvironmentFile: h.EnvironmentFile,
 		User:            h.User,
 		Group:           h.Group,
 		Timeout:         timeout,
 		StateDirectory:  "reboot-orchestrator/hooks/" + h.Name,
-	})
-	if err != nil {
-		return stop, Report{Failed, fmt.Sprintf("precondition %s: %v", h.Name, err)}
 	}
-	switch {
-	case res.TimedOut:
-		return r.preconditionFailed(h.Name, reasonFile, false, "killed after "+seconds(timeout))
-	case res.ExitCode != 0:
-		return r.preconditionFailed(h.Name, reasonFile, res.ExitCode == 75, fmt.Sprintf("exited %d", res.ExitCode))
-	}
-	return proceed, Report{}
 }
 
 func (r *Runner) runPreconditionUnit(ctx context.Context, name string, timeout time.Duration) (stepResult, Report) {
@@ -96,21 +103,28 @@ func (r *Runner) resetFailed(ctx context.Context, name string) {
 }
 
 func (r *Runner) preconditionFailed(name, reasonFile string, temporary bool, detail string) (stepResult, Report) {
-	reason := fmt.Sprintf("precondition %s %s", name, detail)
-	if line := r.readReason(reasonFile); line != "" {
-		reason = fmt.Sprintf("precondition %s: %s", name, line)
-	}
+	reason := r.hookReason(hook.Precondition, name, reasonFile, detail)
 	if temporary {
 		return tempFail, Report{Blocked, reason}
 	}
 	return stop, Report{Blocked, reason}
 }
 
+// hookReason is the hook's first reason line, else the detail.
+func (r *Runner) hookReason(phase hook.Phase, name, reasonFile, detail string) string {
+	if line := r.readReason(reasonFile); line != "" {
+		return fmt.Sprintf("%s %s: %s", phase, name, line)
+	}
+	return fmt.Sprintf("%s %s %s", phase, name, detail)
+}
+
+func (r *Runner) reasonPath(unit string) string { return path.Join(r.Paths.RunDir(), "reason", unit) }
+
 // prepareReason creates an empty reason file for unit, owned by userName (and
 // groupName, else the user's primary group) when set so the hook can write it,
 // and returns its logical path.
 func (r *Runner) prepareReason(unit, userName, groupName string) (string, error) {
-	logical := path.Join(r.Paths.RunDir(), "reason", unit)
+	logical := r.reasonPath(unit)
 	real := r.Paths.Abs(logical)
 	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
 		return "", fmt.Errorf("reason file: %w", err)
