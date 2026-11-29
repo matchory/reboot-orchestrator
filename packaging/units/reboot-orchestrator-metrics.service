@@ -5,3 +5,4 @@ Documentation=https://github.com/matchory/reboot-orchestrator
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/reboot-orchestrator metrics
+StateDirectory=reboot-orchestrator

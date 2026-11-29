@@ -32,7 +32,8 @@ var (
 )
 
 // WriteTextfile is a no-op when dir is empty or missing. The file appears
-// atomically so a scrape never reads a partial one.
+// atomically so a scrape never reads a partial one, and durably: the
+// "rebooting" metrics are written right before the reboot.
 func WriteTextfile(dir, file string, fams []Family) error {
 	if file == "" || file == "." || file == ".." || filepath.Base(file) != file {
 		return fmt.Errorf("invalid textfile name %q", file)
@@ -88,17 +89,29 @@ func WriteTextfile(dir, file string, fams []Family) error {
 		return err
 	}
 	_, err = tmp.WriteString(b.String())
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
+	if err == nil {
+		err = tmp.Chmod(0o644)
 	}
 	if err == nil {
-		err = os.Chmod(tmp.Name(), 0o644)
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
 	}
 	if err == nil {
 		err = os.Rename(tmp.Name(), filepath.Join(dir, file))
 	}
 	if err != nil {
 		os.Remove(tmp.Name())
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
 	}
 	return err
 }

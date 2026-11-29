@@ -7,6 +7,10 @@ After=multi-user.target reboot-orchestrator-restore.service time-sync.target
 Type=exec
 RemainAfterExit=yes
 ExecStart=/usr/bin/reboot-orchestrator health-check
+StateDirectory=reboot-orchestrator
+# /run/reboot-orchestrator also holds operator hooks and drop-ins: never removed.
+RuntimeDirectory=reboot-orchestrator
+RuntimeDirectoryPreserve=yes
 Restart=on-failure
 RestartSec=5min
 

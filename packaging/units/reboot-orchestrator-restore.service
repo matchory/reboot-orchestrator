@@ -7,6 +7,10 @@ Wants=network-online.target
 [Service]
 Type=exec
 ExecStart=/usr/bin/reboot-orchestrator restore
+StateDirectory=reboot-orchestrator
+# /run/reboot-orchestrator also holds operator hooks and drop-ins: never removed.
+RuntimeDirectory=reboot-orchestrator
+RuntimeDirectoryPreserve=yes
 Restart=on-failure
 RestartSec=5min
 
