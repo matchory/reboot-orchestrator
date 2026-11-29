@@ -89,7 +89,16 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	}
 
 	for i, h := range drains {
-		rec := state.DrainRecord{Hook: h.Name, Seq: i, Restore: r.exec().Spec(h, "restore", h.ExecRestore, cfg.Timeouts.Drain)}
+		x := r.exec()
+		spec := x.Spec(h, "start", h.ExecStart, cfg.Timeouts.Drain)
+		// Resolves User=/Group= before the record exists, so a bad user never
+		// leaves a restore pending for a drain that did not run.
+		reasonFile, err := x.PrepareReason(spec.Unit, h.User, h.Group)
+		if err != nil {
+			abort(nil)
+			return stop, Report{Failed, fmt.Sprintf("drain %s: %v", h.Name, err)}
+		}
+		rec := state.DrainRecord{Hook: h.Name, Seq: i, Restore: x.Spec(h, "restore", h.ExecRestore, cfg.Timeouts.Drain)}
 		if err := st.AddDrain(rec); err != nil {
 			abort(nil)
 			return stop, Report{Failed, fmt.Sprintf("drain %s: recording: %v", h.Name, err)}
@@ -102,7 +111,7 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 			}
 			return err
 		})
-		if res, rep := r.runDrain(ctx, cfg, h); res != proceed {
+		if res, rep := r.runDrain(ctx, h, spec, reasonFile); res != proceed {
 			abort(nil)
 			return res, rep
 		}
@@ -157,13 +166,8 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	return stop, Report{Rebooting, "rebooting now"}
 }
 
-func (r *Runner) runDrain(ctx context.Context, cfg config.Config, h hook.Hook) (stepResult, Report) {
+func (r *Runner) runDrain(ctx context.Context, h hook.Hook, spec sysd.ExecSpec, reasonFile string) (stepResult, Report) {
 	x := r.exec()
-	spec := x.Spec(h, "start", h.ExecStart, cfg.Timeouts.Drain)
-	reasonFile, err := x.PrepareReason(spec.Unit, h.User, h.Group)
-	if err != nil {
-		return stop, Report{Failed, fmt.Sprintf("drain %s: %v", h.Name, err)}
-	}
 	res, err := r.Sys.RunTransient(ctx, spec)
 	if err != nil {
 		return stop, Report{Failed, fmt.Sprintf("drain %s: %v", h.Name, err)}

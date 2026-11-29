@@ -530,3 +530,23 @@ func TestUnitsRestartedReleasesFleetLock(t *testing.T) {
 		t.Fatalf("lock record kept: %v", err)
 	}
 }
+
+func TestDrainUnknownUserLeavesNoRecord(t *testing.T) {
+	e := newEnv(t)
+	e.hook("a.hook", "[Hook]\nPhase=drain\nExecStart=/usr/bin/drain-a\nExecRestore=/usr/bin/restore-a\n")
+	e.hook("b.hook", "[Hook]\nPhase=drain\nAfter=a.hook\nExecStart=/usr/bin/drain-b\nExecRestore=/usr/bin/restore-b\nUser=no-such-user-xyz\n")
+	fl := &fakeLock{}
+	e.fleet = fl
+	r := e.run(Options{})
+	if r.Outcome != Failed || !strings.Contains(r.Reason, "drain b.hook") || !strings.Contains(r.Reason, "User=no-such-user-xyz") {
+		t.Fatalf("got %+v", r)
+	}
+	unit := func(action, name string) string { return hook.TransientUnitName(hook.Drain, action, name) }
+	wantActions(t, e, "run "+unit("start", "a.hook")+" /usr/bin/drain-a", "run "+unit("restore", "a.hook")+" /usr/bin/restore-a")
+	if d := e.drainHooks(); len(d) != 0 {
+		t.Fatalf("drain records %v", d)
+	}
+	if !slices.Equal(fl.calls, []string{"pre-reboot", "steady-state"}) {
+		t.Fatalf("lock calls %v", fl.calls)
+	}
+}
