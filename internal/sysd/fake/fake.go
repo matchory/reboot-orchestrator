@@ -102,6 +102,12 @@ func (f *Systemd) setState(name, state string) {
 	f.Units[name] = u
 }
 
+// unitCopy keeps callers from changing the fake's slices.
+func unitCopy(u sysd.UnitInfo) sysd.UnitInfo {
+	u.After, u.Before = slices.Clone(u.After), slices.Clone(u.Before)
+	return u
+}
+
 func (f *Systemd) RunTransient(_ context.Context, s sysd.ExecSpec) (sysd.ExecResult, error) {
 	f.mu.Lock()
 	argv0 := ""
@@ -140,9 +146,7 @@ func (f *Systemd) Unit(_ context.Context, name string) (sysd.UnitInfo, error) {
 		u.ActiveState = "active"
 	}
 	u.Name = name
-	u.After = slices.Clone(u.After)
-	u.Before = slices.Clone(u.Before)
-	return u, nil
+	return unitCopy(u), nil
 }
 
 func (f *Systemd) StartUnitWait(_ context.Context, name string) (sysd.UnitInfo, error) {
@@ -157,9 +161,7 @@ func (f *Systemd) StartUnitWait(_ context.Context, name string) (sysd.UnitInfo, 
 			u.Result = "exit-code"
 		}
 	}
-	u.After = slices.Clone(u.After)
-	u.Before = slices.Clone(u.Before)
-	return u, nil
+	return unitCopy(u), nil
 }
 
 func (f *Systemd) StopUnit(_ context.Context, name string) error {

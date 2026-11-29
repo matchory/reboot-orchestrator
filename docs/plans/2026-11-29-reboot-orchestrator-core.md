@@ -123,9 +123,9 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 
 **Interfaces:**
 - Produces:
-  - `type Spec struct { Weekdays []time.Weekday /* empty = every day */; Hour, Minute int; Length time.Duration; Raw string }`
+  - `type Spec struct { Weekdays []time.Weekday /* empty = every day */; Hour, Minute int; Length time.Duration }`
   - `func Parse(s string) (Spec, error)` — `[weekdays] HH:MM <duration>`; weekdays as systemd.time(7): `Mon`,`Mon..Fri`,`Sat,Sun`, combinations `Mon..Wed,Fri`; full names accepted; `Length` > 0 and ≤ 24h.
-  - `type Occurrence struct { Start, End time.Time; Spec Spec }`
+  - `type Occurrence struct { Start, End time.Time }`
   - `func Current(specs []Spec, loc *time.Location, now time.Time) (Occurrence, bool)` — the occurrence with `Start <= now < End`; candidates start today or yesterday (local date in `loc`), weekday checked against the start day; `Start` = `time.Date(y,m,d,Hour,Minute,0,0,loc)` (Go normalises a non-existent DST time forward), `End = Start.Add(Length)`. If several match, the one with the latest `End`.
   - `func OnCalendar(s Spec, loc *time.Location) string` — e.g. `Mon..Fri *-*-* 01:00:00 Europe/Berlin`; every day ⇒ `*-*-* 01:00:00 UTC`.
   - `func DefaultRandomizedDelay(specs []Spec, reserve time.Duration) time.Duration` — shortest `Length` minus `reserve`, at least 0.
@@ -147,7 +147,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 - Consumes: `unitfile.Load`, `unitfile.List`, `config.ParseDuration`, `paths.Paths`.
 - Produces:
   - `type Phase string` with constants `Precondition="precondition"`, `Drain="drain"`, `Stop="stop"`, `Health="health"`.
-  - `type Hook struct { Name string /* "x.hook" or a unit name for target members */; Phase Phase; Description string; ExecStart, ExecRestore []string; Unit string; Timeout time.Duration /* LoadHooks fills in the phase ceiling when unset */; After, Before []string; EnvironmentFile, User, Group string; FromTarget bool; Sources []string }`
+  - `type Hook struct { Name string /* "x.hook" or a unit name for target members */; Phase Phase; ExecStart, ExecRestore []string; Unit string; Timeout time.Duration /* LoadHooks fills in the phase ceiling when unset */; After, Before []string; EnvironmentFile, User, Group string; FromTarget bool; Sources []string }`
   - `func SplitCommand(s string) ([]string, error)` — whitespace-separated words; `'…'` literal; `"…"` with escapes `\\ \" \' \n \t \$`; backslash escapes outside quotes; unterminated quote ⇒ error; empty ⇒ error. `$` and `%` stay literal.
   - `func Parse(f *unitfile.File, ceilings map[Phase]time.Duration) (Hook, error)` — validates §7.3's table: required keys per phase, keys not allowed in a phase, `TimeoutSec` above the ceiling, unknown keys/sections, only section `[Hook]`.
   - `type Discovery struct { Hooks []Hook; Skipped []string /* condition false */ }`

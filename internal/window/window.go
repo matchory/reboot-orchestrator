@@ -16,13 +16,9 @@ type Spec struct {
 	Hour     int
 	Minute   int
 	Length   time.Duration
-	Raw      string
 }
 
-type Occurrence struct {
-	Start, End time.Time
-	Spec       Spec
-}
+type Occurrence struct{ Start, End time.Time }
 
 var weekdayNames = map[string]time.Weekday{}
 
@@ -35,7 +31,7 @@ func init() {
 
 func Parse(s string) (Spec, error) {
 	fields := strings.Fields(s)
-	sp := Spec{Raw: s}
+	var sp Spec
 	if len(fields) > 0 && !strings.Contains(fields[0], ":") {
 		days, err := parseWeekdays(fields[0])
 		if err != nil {
@@ -130,7 +126,7 @@ func Current(specs []Spec, loc *time.Location, now time.Time) (Occurrence, bool)
 				continue
 			}
 			if !found || end.After(best.End) {
-				best, found = Occurrence{Start: start, End: end, Spec: sp}, true
+				best, found = Occurrence{Start: start, End: end}, true
 			}
 		}
 	}
@@ -155,7 +151,7 @@ func Next(specs []Spec, loc *time.Location, now time.Time) (Occurrence, bool) {
 				continue
 			}
 			if !found || start.Before(best.Start) {
-				best, found = Occurrence{Start: start, End: start.Add(sp.Length), Spec: sp}, true
+				best, found = Occurrence{Start: start, End: start.Add(sp.Length)}, true
 			}
 		}
 	}

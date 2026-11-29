@@ -47,7 +47,7 @@ var groupRe = regexp.MustCompile(`^[a-zA-Z0-9.-]+$`)
 
 func Default() Config {
 	c := Config{
-		Windows:           []window.Spec{{Hour: 1, Length: 3 * time.Hour, Raw: "01:00 3h"}},
+		Windows:           []window.Spec{{Hour: 1, Length: 3 * time.Hour}},
 		TimeZone:          time.UTC,
 		RetryInterval:     5 * time.Minute,
 		PreRebootDelay:    40 * time.Second,

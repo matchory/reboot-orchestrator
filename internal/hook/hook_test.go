@@ -45,7 +45,7 @@ Group=g
 		t.Fatal(err)
 	}
 	want := Hook{
-		Name: "es.hook", Phase: Drain, Description: "Drain es",
+		Name: "es.hook", Phase: Drain,
 		ExecStart:   []string{"runuser", "-u", "postgres", "--", "psql", "-Atqc", "select 1"},
 		ExecRestore: []string{"/bin/restore"},
 		Timeout:     10 * time.Minute,

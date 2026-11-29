@@ -35,7 +35,7 @@ func TestParse(t *testing.T) {
 			t.Errorf("Parse(%q): %v", tc.in, err)
 			continue
 		}
-		if !reflect.DeepEqual(sp.Weekdays, tc.weekdays) || sp.Hour != tc.h || sp.Minute != tc.m || sp.Length != tc.length || sp.Raw != tc.in {
+		if !reflect.DeepEqual(sp.Weekdays, tc.weekdays) || sp.Hour != tc.h || sp.Minute != tc.m || sp.Length != tc.length {
 			t.Errorf("Parse(%q) = %+v", tc.in, sp)
 		}
 	}
@@ -85,7 +85,7 @@ func TestCurrentWeekdayOfStart(t *testing.T) {
 func TestCurrentLatestEnd(t *testing.T) {
 	specs := []Spec{mustParse(t, "01:00 2h"), mustParse(t, "00:30 5h")}
 	occ, ok := Current(specs, time.UTC, utc(2026, 11, 29, 2, 0))
-	if !ok || !occ.End.Equal(utc(2026, 11, 29, 5, 30)) || occ.Spec.Raw != "00:30 5h" {
+	if !ok || !occ.End.Equal(utc(2026, 11, 29, 5, 30)) {
 		t.Errorf("got %+v, %v", occ, ok)
 	}
 }
@@ -193,7 +193,7 @@ func TestNext(t *testing.T) {
 	t.Run("earliest of several", func(t *testing.T) {
 		specs := []Spec{mustParse(t, "05:00 1h"), mustParse(t, "03:00 1h")}
 		occ, ok := Next(specs, time.UTC, utc(2026, 11, 29, 1, 0))
-		if !ok || occ.Spec.Raw != "03:00 1h" {
+		if !ok || !occ.Start.Equal(utc(2026, 11, 29, 3, 0)) {
 			t.Errorf("got %+v, %v", occ, ok)
 		}
 	})

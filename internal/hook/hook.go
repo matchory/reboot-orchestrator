@@ -34,9 +34,8 @@ var nameRE = regexp.MustCompile(`^[a-z0-9@._-]+\.hook$`)
 func ValidName(name string) bool { return nameRE.MatchString(name) }
 
 type Hook struct {
-	Name        string // "x.hook", or a unit name for target members
-	Phase       Phase
-	Description string
+	Name  string // "x.hook", or a unit name for target members
+	Phase Phase
 
 	ExecStart, ExecRestore []string
 	Unit                   string
@@ -91,7 +90,6 @@ func Parse(f *unitfile.File, ceilings map[Phase]time.Duration) (Hook, error) {
 		}
 	}
 
-	h.Description, _ = f.Last(section, "Description")
 	if h.Phase == Stop {
 		u, ok := f.Last(section, "Unit")
 		if !ok {
