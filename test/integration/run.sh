@@ -22,8 +22,15 @@ for d in $distros; do
 	docker build -q -t "reboot-orchestrator-it:$d" -f "test/integration/Dockerfile.$d" test/integration >/dev/null
 	ct=$(docker run -d --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
 		--tmpfs /run --tmpfs /run/lock "reboot-orchestrator-it:$d")
-	# "degraded" exits non-zero but is fine: containers lack some hardware units.
-	timeout 120 docker exec "$ct" systemctl is-system-running --wait || true
+	# "degraded" is fine: containers lack some hardware units. Polled, since
+	# --wait gives up while the manager is not yet reachable.
+	state=
+	for _ in $(seq 120); do
+		state=$(docker exec "$ct" systemctl is-system-running 2>/dev/null || true)
+		case $state in running | degraded) break ;; esac
+		sleep 1
+	done
+	echo "system $state"
 	docker cp "$out/reboot-orchestrator" "$ct:/usr/bin/reboot-orchestrator"
 	docker cp "$out/integration.test" "$ct:/integration.test"
 	docker exec "$ct" /integration.test -test.v -test.timeout 5m
