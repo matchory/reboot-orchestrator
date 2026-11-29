@@ -1,0 +1,5 @@
+[Unit]
+Description=Services that must be healthy after a reboot-orchestrator reboot
+Documentation=https://github.com/matchory/reboot-orchestrator
+RefuseManualStart=yes
+RefuseManualStop=yes

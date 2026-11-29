@@ -143,8 +143,8 @@ Picked: **B, plus targets** (§7.6) for the phases where systemd's model fits
 | `reboot-orchestrator.service` | Oneshot `reboot-orchestrator run` |
 | `reboot-orchestrator.timer` | Fires at each maintenance window start; `OnCalendar=`/`RandomizedDelaySec=` come from the generator |
 | `/usr/lib/systemd/system-generators/reboot-orchestrator-generator` | Writes the timer drop-in from the config (§7.2) |
-| `reboot-orchestrator-restore.service` | Oneshot `reboot-orchestrator restore` after `network-online.target`, not waiting for `multi-user.target`; `Restart=on-failure`, `RestartSec=5min` |
-| `reboot-orchestrator-health-check.service` | Oneshot `reboot-orchestrator health-check` after `multi-user.target` and the restore service; `RemainAfterExit=yes`, `Restart=on-failure`, `RestartSec=5min` |
+| `reboot-orchestrator-restore.service` | `Type=exec` `reboot-orchestrator restore` after `network-online.target`, not waiting for `multi-user.target` and not holding up boot while restores run; `Restart=on-failure`, `RestartSec=5min` |
+| `reboot-orchestrator-health-check.service` | `Type=exec` `reboot-orchestrator health-check` after `multi-user.target` and the restore service, not holding up boot; `RemainAfterExit=yes`, `Restart=on-failure`, `RestartSec=5min`. It may start while restores still run and retries until they are done (§7.4) |
 | `reboot-orchestrator-metrics.{service,timer}` | Hourly `reboot-orchestrator metrics`; no-op when metrics are off |
 | `reboot-orchestrator-{precondition,stop,health}.target` | §7.6; `RefuseManualStart=yes` |
 | `/etc/reboot-orchestrator/reboot-orchestrator.conf` | Commented defaults, like `journald.conf` |
@@ -152,8 +152,10 @@ Picked: **B, plus targets** (§7.6) for the phases where systemd's model fits
 
 Units live in `/usr/lib/systemd/system/`. The package enables the restore,
 health-check and metrics units, never the timer.
-State lives in `/var/lib/reboot-orchestrator` (`StateDirectory=`), runtime
-files in `/run/reboot-orchestrator`.
+State lives in `/var/lib/reboot-orchestrator` (`StateDirectory=` on every
+service), runtime files in `/run/reboot-orchestrator` (`RuntimeDirectory=`
+with `RuntimeDirectoryPreserve=yes` on the run, restore and health-check
+services: it also holds operator hooks and drop-ins, so it is never removed).
 
 **Enabling and pausing.** There is no separate arming switch: a host
 reboots itself once `systemctl enable --now reboot-orchestrator.timer` has
@@ -185,8 +187,9 @@ MaintenanceWindow=01:00 3h
 # IANA name. Default UTC. A window's start is wall-clock time in this zone,
 # its length absolute; on a DST change day the start shifts with the clock.
 TimeZone=UTC
-# Default: the shortest window minus CutoffSec, at least 0, so a delayed
-# start still leaves room for the drains.
+# Default: the shortest window minus CutoffSec minus [Timeouts]
+# PreconditionSec, at least 0, so a delayed start still leaves room for the
+# preconditions (they run before the window gate) and the drains.
 RandomizedDelaySec=
 # Retry interval after a temporary failure (75), until the cutoff.
 RetryIntervalSec=5min
@@ -229,7 +232,7 @@ TextfileDirectory=
 
 **Maintenance windows and the timer.** The generator turns each
 `MaintenanceWindow=` into an `OnCalendar=` line at its start (weekdays,
-`TimeZone`) and sets `RandomizedDelaySec=`, in a drop-in for
+`TimeZone`) and sets `RandomizedDelaySec=` and `AccuracySec=1s`, in a drop-in for
 `reboot-orchestrator.timer`. Config changes take effect on
 `systemctl daemon-reload`, like `/etc/fstab`. If the config is invalid, the
 generator falls back to a daily trigger at 00:00 UTC so `run` starts and
@@ -276,7 +279,9 @@ Commands use systemd's command-line quoting, no shell, no specifiers; a hook
 wanting a shell writes `/bin/sh -c '…'`.
 
 **Execution.** Each command runs as a transient oneshot service
-`reboot-orchestrator-<phase>-<hook>.service` with `RuntimeMaxSec=` set to the
+`reboot-orchestrator-<phase>-<action>-<escaped hook>.service` (action `start`
+or `restore`; the hook name without `.hook`, escaped as `systemd-escape`
+does, so distinct hooks never share a unit) with `TimeoutStartSec=` set to the
 effective timeout (a timeout kills the whole cgroup),
 `CollectMode=inactive-or-failed` (no failed units left behind), output in the
 journal under that unit, and `StateDirectory=reboot-orchestrator/hooks/<hook>`
@@ -310,19 +315,34 @@ else or a timeout is a failure.
   `reboot-orchestrator-restore.service` early in boot, in reverse drain
   order, for drains recorded in `/var/lib/reboot-orchestrator/drained/`; the
   record goes once restore exits 0, and a failing restore is retried, then
-  the unit's `Restart=` tries again. It must be safe after a drain that took
-  nothing, must wait for its own service itself, and must leave the host as
-  the drain found it: a hook that finds its service already drained (say an
-  operator drained the node) records that in `$STATE_DIRECTORY` and its
-  restore leaves it drained.
+  the unit's `Restart=` tries again. `restore` refuses while a run is in
+  progress (that run restores its own drains), but not while a health check
+  runs, which waits for it. `run`, `release-lock` and `forget-drain` take
+  the run lock (`/run/reboot-orchestrator/run.lock`) exclusively, the health
+  check shared, and `restore` only probes it shared; none waits for it. Two
+  health checks may therefore overlap; each only records its success and
+  releases the fleet lock, so a clash can at worst fail one of them, which
+  keeps the lock. A drain's `User=`/`Group=` are resolved before its record
+  is written, so a bad user leaves no record.
+  A restore must be safe after a drain that took nothing, must wait for its
+  own service itself, and must leave the host as the drain found it: a hook
+  that finds its service already drained (say an operator drained the node)
+  records that in `$STATE_DIRECTORY` and its restore leaves it drained.
 - **Stop:** all stop units (`.hook` and target, §7.6) are stopped as one
   batch in a single systemd transaction (separate `StopUnit` calls are not
   ordered against each other; e.g. one transient unit that `Conflicts=`
   every stop unit), so systemd orders the stops by the units' own `After=`,
   as at shutdown. A stop that runs into `TimeoutStopSec` and is killed
   counts as stopped. If the batch fails, every unit it stopped is started
-  again, every drain is restored, and the run is `failed`. An order that
+  again, every drain is restored, and the run is `failed`. The wait for those
+  starts is bounded by `DrainSec`: a unit not back by then counts as not
+  started again, and the restores still run. An order that
   matters must be in the units already, because shutdown needs it too.
+- **Abort and the fleet lock:** after an aborted attempt (steps 8–11) the
+  fleet lock is released only when the host is back as the run found it:
+  every restore exited 0, no drain record remains, and every unit started
+  again is active. Otherwise the lock stays held, as after a failed health
+  check, and the journal says why.
 
 **Run sequence** (`reboot-orchestrator run`):
 
@@ -340,28 +360,51 @@ else or a timeout is a failure.
 7. Inside the maintenance window with at least `CutoffSec` left (skipped by
    `--ignore-maintenance-window`), else `blocked`. Last gate before anything
    changes.
-8. Fleet lock (§7.7), then drain hooks.
+8. Fleet lock (§7.5), then drain hooks.
 9. Write the announce metric, hold `PreRebootDelaySec`.
 10. Stop batch.
-11. Record `boot_id` and the reboot timestamp, check inhibitors again, then
+11. Check inhibitors again, record `boot_id` and the reboot timestamp, then
     logind `Reboot`. If an inhibitor appeared or logind refuses: start the
-    stopped units, restore, `failed`.
+    stopped units (the wait bounded by `DrainSec`, as after a failed stop
+    batch), restore, `failed`. A `Reboot` call that returns an error counts
+    as a refusal only once the host is known not to be shutting down (logind
+    `PreparingForShutdown` false and systemd `SystemState` not `stopping`,
+    read within 30s). If it is shutting down, the run ends `rebooting`
+    ("rebooting (reboot call returned: …)") and keeps the reboot and drain
+    records and the fleet lock. If that state cannot be read in time, the
+    same is kept and no unit is started again, but the run is `failed`,
+    naming both errors; it counts as an unsuccessful run even if the reboot
+    then completes. Either way, if the host stays up after all, nothing
+    undoes the attempt: the stop units stay stopped, the drains stay in
+    place, the fleet lock stays held (the health check runs only at boot),
+    every later run ends `blocked` ("restore pending: …", or "fleet lock
+    still held" once the records are gone) and
+    `reboot_orchestrator_consecutive_unsuccessful_runs` climbs. To recover,
+    reboot by hand, which lets restore and the health check finish as after
+    any reboot; or run `restore`, start the stop units again and
+    `release-lock`.
 
 A temporary failure in steps 5–8 retries from step 1 every
-`RetryIntervalSec` until the cutoff, then ends `window_closed`. Outcomes
+`RetryIntervalSec` until the cutoff, then ends `window_closed`; in a run
+outside every window (without `--ignore-maintenance-window`) it ends
+`blocked`, "outside the maintenance window", at once. Outcomes
 other than `failed` are expected: `run` exits 0 for them, non-zero for
 `failed`, so the unit fails only on real failures. Each run logs one
 structured journal entry with `REBOOT_ORCHESTRATOR_OUTCOME=` and
-`REBOOT_ORCHESTRATOR_REASON=` fields: the per-run report.
+`REBOOT_ORCHESTRATOR_REASON=` fields: the per-run report. The outcome,
+reason and time are also kept in the state, where `status` reads them.
 
 **Health check** (`reboot-orchestrator health-check`), after boot:
-1. Fail if `boot_id` equals the recorded one (the reboot did not happen).
-2. Fail while drain records remain (restore not done).
-3. Health hooks and units, plus failed units if `FailOnFailedUnits=yes`
-   (except our own transient units), retried every 15s until
-   `HealthCheckSec`.
-4. Wait up to 2 min for NTP sync before stamping the success time, as today.
-5. On success: hold `LockReleaseDelaySec`, then release the fleet lock.
+1. Fail if `boot_id` equals the recorded one (the reboot did not happen),
+   whatever the timestamps say; with none recorded, fail only if a reboot
+   was started after the last successful health check.
+2. Retried every 15s until `HealthCheckSec`, each attempt ending at its
+   first failure: no drain record may remain (a restore still pending fails
+   the attempt, not the check: the health check may start while the restore
+   service still runs); no failed unit if `FailOnFailedUnits=yes` (except
+   our own transient units); then the health hooks and units.
+3. Wait up to 2 min for NTP sync before stamping the success time, as today.
+4. On success: hold `LockReleaseDelaySec`, then release the fleet lock.
 On failure the fleet lock stays held: with a lock group of N slots, N hosts
 failing their health check stop the fleet's reboots until someone looks (the
 circuit breaker, as CAU's `MaxFailedNodes`).
@@ -391,7 +434,8 @@ target. The targets are never started; the runner reads their `Wants`.
 | `reboot-orchestrator-stop.target` | Its units join the stop batch | none |
 | `reboot-orchestrator-health.target` | The health check starts each unit; success = `Result=success` | `Type=oneshot` |
 
-The phase ceiling applies (the runner stops a unit that overruns). A unit
+The phase ceiling applies (the runner stops a unit that overruns). A
+member's own `Description=` is shown where a hook's would be. A unit
 can give a reason by writing `/run/reboot-orchestrator/reason/<unit>`.
 Precondition and health units that fail are reset (`ResetFailedUnit`) once
 read, so they don't trip failed-unit checks. Units share the phase's
@@ -429,12 +473,13 @@ row, host did not return healthy, paused for 24h, metrics stale.
 
 | Command | Does |
 |---|---|
-| `run [--dry-run] [--ignore-maintenance-window]` | §7.4. `--dry-run` runs steps 1–7, preconditions included, prints the resolved hooks per phase and "would reboot" or the reason; changes nothing |
-| `restore` | Pending restores after boot |
+| `run [--dry-run] [--ignore-maintenance-window]` | §7.4. `--dry-run` runs steps 1–7, preconditions included, prints the resolved hooks per phase with their `Description=` (`  x.hook — Drain this Elasticsearch node`; a target member's is the unit's own), the hooks a false condition skips (`skipped: x.hook (ConditionPathExists=…)`), and "would reboot" or the reason; changes nothing |
+| `restore` | Pending restores after boot; refuses (exit 1, "run or health check in progress") while a run holds the run lock, not while a health check does (§7.4) |
 | `health-check` | §7.4 |
-| `status` | Timer state, paused, sentinel, window, pending restores, last outcome, fleet lock held |
+| `status` | Timer state, paused, sentinel, window, pending restores, last outcome (from the state), fleet lock held |
 | `pause --reason <text>`, `unpause` | Operator hold |
-| `release-lock` | Releases the fleet lock by hand (the circuit-breaker reset) |
+| `release-lock [--forget]` | Releases the fleet lock by hand (the circuit-breaker reset). `--forget` only clears the local lock record, without contacting a server, and warns that a server-side lock, if any, stays held. Refuses while a run or health check is in progress |
+| `forget-drain <hook>`, `forget-drain --all` | Removes drain records without running their restore, with a warning: for a restore that can never succeed. Refuses while a run or health check is in progress |
 | `verify [path…]` | Lints config and hooks, like `systemd-analyze verify` |
 | `cat <hook>` | The merged hook with drop-ins, like `systemctl cat` |
 | `metrics` | Writes the periodic metrics |

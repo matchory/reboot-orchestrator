@@ -1,0 +1,18 @@
+[Unit]
+Description=Check that this host is healthy after a reboot-orchestrator reboot
+Documentation=https://github.com/matchory/reboot-orchestrator
+After=multi-user.target reboot-orchestrator-restore.service time-sync.target
+
+[Service]
+Type=exec
+RemainAfterExit=yes
+ExecStart=/usr/bin/reboot-orchestrator health-check
+StateDirectory=reboot-orchestrator
+# /run/reboot-orchestrator also holds operator hooks and drop-ins: never removed.
+RuntimeDirectory=reboot-orchestrator
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=5min
+
+[Install]
+WantedBy=multi-user.target

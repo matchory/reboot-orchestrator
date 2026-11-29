@@ -1,0 +1,18 @@
+[Unit]
+Description=Undo the drains of a reboot-orchestrator reboot
+Documentation=https://github.com/matchory/reboot-orchestrator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/reboot-orchestrator restore
+StateDirectory=reboot-orchestrator
+# /run/reboot-orchestrator also holds operator hooks and drop-ins: never removed.
+RuntimeDirectory=reboot-orchestrator
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=5min
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Reboot this host if it needs one, safely
+Documentation=https://github.com/matchory/reboot-orchestrator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/reboot-orchestrator run
+StateDirectory=reboot-orchestrator
+# /run/reboot-orchestrator also holds operator hooks and drop-ins: never removed.
+RuntimeDirectory=reboot-orchestrator
+RuntimeDirectoryPreserve=yes

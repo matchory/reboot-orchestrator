@@ -102,7 +102,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
   - `type Paths struct{ Root string }` with methods returning Root-prefixed paths: `ConfigFile()` (`/etc/reboot-orchestrator/reboot-orchestrator.conf`), `ConfigDropinDirs()` (`/etc/…/reboot-orchestrator.conf.d`, `/run/…`, `/usr/lib/…` in that order), `HookDirs()` (`/etc/reboot-orchestrator/hooks`, `/run/reboot-orchestrator/hooks`, `/usr/local/lib/reboot-orchestrator/hooks`, `/usr/lib/reboot-orchestrator/hooks`), `StateDir()` (`/var/lib/reboot-orchestrator`), `RunDir()` (`/run/reboot-orchestrator`), `BootIDFile()` (`/proc/sys/kernel/random/boot_id`), `Abs(p string) string`. `FS() fs.FS` returns an `os.DirFS(Root or "/")` wrapper implementing `ReadLink`.
   - `type Clock interface { Now() time.Time; Sleep(ctx context.Context, d time.Duration) error }`; `clock.Real{}`; `clock.Fake{T time.Time}` whose `Sleep` advances `T` and records calls.
   - `func ParseDuration(s string) (time.Duration, error)` — systemd.time(7) spans: bare number = seconds; units `us`,`ms`,`s`/`sec`,`m`/`min`,`h`/`hr`,`d`; concatenations like `1h30min`; spaces allowed.
-  - `type Config struct` with fields mirroring §7.2: `MaintenanceWindows []string; TimeZone *time.Location; RandomizedDelay *time.Duration (nil = default); RetryInterval, Cutoff (*time.Duration, nil = default), PreRebootDelay time.Duration; RequireHooks []string; SentinelPaths []string; SentinelCommand []string; Timeouts struct{ Precondition, Drain, Health, HealthCheck time.Duration }; FailOnFailedUnits bool; FleetLock struct{ URL string; Group string; LockReleaseDelay time.Duration }; TextfileDirectory string`
+  - `type Config struct` with fields mirroring §7.2: `Windows []window.Spec (parsed at load); TimeZone *time.Location; RandomizedDelay *time.Duration (nil = default); RetryInterval, Cutoff (*time.Duration, nil = default), PreRebootDelay time.Duration; RequireHooks []string; SentinelPaths []string; SentinelCommand []string; Timeouts Timeouts /* Precondition, Drain, Health, HealthCheck; Ceilings() per phase */; FailOnFailedUnits bool; FleetLock struct{ URL string; Group string; LockReleaseDelay time.Duration }; TextfileDirectory string`
   - `func Default() Config` — `MaintenanceWindow=01:00 3h`, `TimeZone=UTC`, `RetryIntervalSec=5min`, `PreRebootDelaySec=40s`, `Path=/run/reboot-required`, timeouts `5min/30min/1min/10min`, `FailOnFailedUnits=yes`, `Group=default`, `LockReleaseDelaySec=0`.
   - `func Load(p paths.Paths) (Config, error)` — `Default()` overlaid with every assignment; unknown section or key, bad bool/duration/zone, `RequireHooks` value outside `precondition|drain|stop|health`, `Group` not matching `^[a-zA-Z0-9.-]+$` ⇒ error naming `file:line`. Window syntax is validated here by calling `window.Parse` (Task 3; until then a stub returning nil).
   - `func (c Config) CutoffDuration() time.Duration` — `Cutoff` or `Timeouts.Drain + PreRebootDelay`.
@@ -123,12 +123,12 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 
 **Interfaces:**
 - Produces:
-  - `type Spec struct { Weekdays []time.Weekday /* empty = every day */; Hour, Minute int; Length time.Duration; Raw string }`
+  - `type Spec struct { Weekdays []time.Weekday /* empty = every day */; Hour, Minute int; Length time.Duration }`
   - `func Parse(s string) (Spec, error)` — `[weekdays] HH:MM <duration>`; weekdays as systemd.time(7): `Mon`,`Mon..Fri`,`Sat,Sun`, combinations `Mon..Wed,Fri`; full names accepted; `Length` > 0 and ≤ 24h.
-  - `type Occurrence struct { Start, End time.Time; Spec Spec }`
+  - `type Occurrence struct { Start, End time.Time }`
   - `func Current(specs []Spec, loc *time.Location, now time.Time) (Occurrence, bool)` — the occurrence with `Start <= now < End`; candidates start today or yesterday (local date in `loc`), weekday checked against the start day; `Start` = `time.Date(y,m,d,Hour,Minute,0,0,loc)` (Go normalises a non-existent DST time forward), `End = Start.Add(Length)`. If several match, the one with the latest `End`.
   - `func OnCalendar(s Spec, loc *time.Location) string` — e.g. `Mon..Fri *-*-* 01:00:00 Europe/Berlin`; every day ⇒ `*-*-* 01:00:00 UTC`.
-  - `func DefaultRandomizedDelay(specs []Spec, cutoff time.Duration) time.Duration` — shortest `Length` minus `cutoff`, at least 0.
+  - `func DefaultRandomizedDelay(specs []Spec, reserve time.Duration) time.Duration` — shortest `Length` minus `reserve`, at least 0.
 
 - [ ] **Step 1: Write the failing tests** — `TestParse` table (`"01:00 3h"`, `"Mon..Fri 23:00 4h"`, `"Sat,Sun 02:30 90min"`, bad: `"25:00 1h"`, `"01:00 0"`, `"01:00 25h"`, `"Funday 01:00 1h"`). `TestCurrentInside` (01:00 3h, now 02:00 UTC → Start 01:00, End 04:00). `TestCurrentOutside` (now 05:00 → false). `TestCurrentCrossesMidnight` (`Fri 23:00 4h`, now Sat 01:30 → Start Fri 23:00; same spec, now Sat 23:30 → false). `TestCurrentWeekdayOfStart` (`Mon 23:00 2h`, now Tue 00:30 → true). `TestCurrentDST` (Europe/Berlin, 2026-03-29 `02:30 1h` → Start 03:30 CEST, End 04:30 CEST). `TestOnCalendar` (two cases above). `TestDefaultRandomizedDelay` (`[3h, 2h]`, cutoff 30m40s → 1h29m20s; `[20min]` → 0).
 - [ ] **Step 2: Run** `go test ./internal/window/` — Expected: FAIL.
@@ -147,7 +147,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 - Consumes: `unitfile.Load`, `unitfile.List`, `config.ParseDuration`, `paths.Paths`.
 - Produces:
   - `type Phase string` with constants `Precondition="precondition"`, `Drain="drain"`, `Stop="stop"`, `Health="health"`.
-  - `type Hook struct { Name string /* "x.hook" or a unit name for target members */; Phase Phase; Description string; ExecStart, ExecRestore []string; Unit string; Timeout time.Duration /* 0 = phase ceiling */; After, Before []string; EnvironmentFile, User, Group string; FromTarget bool; Sources []string }`
+  - `type Hook struct { Name string /* "x.hook" or a unit name for target members */; Phase Phase; ExecStart, ExecRestore []string; Unit string; Timeout time.Duration /* LoadHooks fills in the phase ceiling when unset */; After, Before []string; EnvironmentFile, User, Group string; FromTarget bool; Sources []string }`
   - `func SplitCommand(s string) ([]string, error)` — whitespace-separated words; `'…'` literal; `"…"` with escapes `\\ \" \' \n \t \$`; backslash escapes outside quotes; unterminated quote ⇒ error; empty ⇒ error. `$` and `%` stay literal.
   - `func Parse(f *unitfile.File, ceilings map[Phase]time.Duration) (Hook, error)` — validates §7.3's table: required keys per phase, keys not allowed in a phase, `TimeoutSec` above the ceiling, unknown keys/sections, only section `[Hook]`.
   - `type Discovery struct { Hooks []Hook; Skipped []string /* condition false */ }`
@@ -175,14 +175,14 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
   - `type UnitInfo struct { Name, Type, ActiveState, Result string; After, Before []string; ExecMainStatus int }`
   - `type Inhibitor struct { What, Who, Why, Mode string }`
   - `type Systemd interface {`
-    - `RunTransient(ctx context.Context, s ExecSpec) (ExecResult, error)` — oneshot, `RuntimeMaxSec=Timeout`, `CollectMode=inactive-or-failed`, `ExecStartEx` with flag `no-env-expand`, waits for exit.
+    - `RunTransient(ctx context.Context, s ExecSpec) (ExecResult, error)` — oneshot, `TimeoutStartSec=Timeout`, `CollectMode=inactive-or-failed`, `ExecStartEx` with flag `no-env-expand`, waits for exit.
     - `TargetWants(ctx context.Context, target string) ([]string, error)`
     - `Unit(ctx context.Context, name string) (UnitInfo, error)`
     - `StartUnitWait(ctx context.Context, name string) (UnitInfo, error)` — starts, waits for the job, returns the unit's state after it.
     - `StopUnit(ctx context.Context, name string) error`
     - `ResetFailed(ctx context.Context, name string) error`
     - `StopBatch(ctx context.Context, units []string) (stopped []string, err error)` — one transaction; `stopped` = units that were active before and are now inactive or failed.
-    - `StartUnits(ctx context.Context, units []string)` — best effort, logs failures.
+    - `StartUnits(ctx context.Context, units []string) error` — starts every unit, waits for the jobs; the error names each unit that did not come back active.
     - `FailedServices(ctx context.Context) ([]string, error)`
     - `TimerEnabledActive(ctx context.Context, name string) (bool, error)`
     - `Inhibitors(ctx context.Context) ([]Inhibitor, error)`
@@ -219,9 +219,9 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
     - `type DrainRecord struct { Hook string; Seq int; Restore sysd.ExecSpec }`; `AddDrain(DrainRecord)`, `Drains() ([]DrainRecord, error)` sorted by `Seq` ascending, `RemoveDrain(hook string)` — files under `drained/`, JSON
     - `LockHeld() (since int64, ok bool)` / `SetLockHeld(int64)` / `ClearLockHeld()`
   - `package metrics`: `type Sample struct { Name string; Labels [][2]string; Value float64 }`, `type Family struct { Name, Help string; Samples []Sample }` (type always gauge), `func WriteTextfile(dir, file string, fams []Family) error` — no-op returning nil if `dir` is empty or missing; tmp file in `dir`, mode 0644, rename; label values escaped (`\`→`\\`, `"`→`\"`, newline→`\n`).
-  - `package sentinel`: `type Result int` (`NotRequired`, `Required`); `func Check(ctx context.Context, p paths.Paths, paths []string, command []string, run func(ctx context.Context, argv []string) (int, error)) (Result, error)` — any existing path ⇒ Required; else if `command` set: exit 0 ⇒ Required, 1 ⇒ NotRequired, other or error ⇒ error. `func UpdateSince(s *state.Store, res Result, now int64)` — Required and no since ⇒ set `now`; NotRequired ⇒ clear.
+  - `package sentinel`: `func Check(ctx context.Context, p paths.Paths, paths []string, command []string, run func(ctx context.Context, argv []string) (int, error)) (required bool, err error)` — any existing path ⇒ required; else if `command` set: exit 0 ⇒ required, 1 ⇒ not, other or error ⇒ error. `func UpdateSince(s *state.Store, required bool, now int64)` — required and no since ⇒ set `now`; not required ⇒ clear.
 
-- [ ] **Step 1: Write the failing tests** — `TestStoreRoundTrip` (every getter/setter pair), `TestDrainRecordsOrdered`, `TestPauseUnpause`. `TestWriteTextfileFormat` (golden output for one family with an escaped label `a"b\nc` → `a\"b\nc`), `TestWriteTextfileMissingDir` (nil error, nothing written), `TestWriteTextfileAtomic` (no `.tmp` left). `TestSentinelPath`, `TestSentinelCommand` (0 → Required, 1 → NotRequired, 2 → error), `TestSentinelCommandRunError` (error), `TestUpdateSinceKeepsFirstSighting` (Required at t=100 then t=200 → 100; NotRequired → cleared).
+- [ ] **Step 1: Write the failing tests** — `TestStoreRoundTrip` (every getter/setter pair), `TestDrainRecordsOrdered`, `TestPauseUnpause`. `TestWriteTextfileFormat` (golden output for one family with an escaped label `a"b\nc` → `a\"b\nc`), `TestWriteTextfileMissingDir` (nil error, nothing written), `TestWriteTextfileAtomic` (no `.tmp` left). `TestSentinelPath`, `TestSentinelCommand` (0 → required, 1 → not, 2 → error), `TestSentinelCommandRunError` (error), `TestUpdateSinceKeepsFirstSighting` (required at t=100 then t=200 → 100; not required → cleared).
 - [ ] **Step 2: Run** `go test ./internal/state/ ./internal/metrics/ ./internal/sentinel/` — Expected: FAIL.
 - [ ] **Step 3: Implement** as specified.
 - [ ] **Step 4: Run** the same — Expected: PASS.
@@ -243,12 +243,12 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
   - `type Report struct { Outcome Outcome; Reason string }`
   - `func (r *Runner) Run(ctx context.Context, o Options) Report` — never panics; the caller maps `Failed` to exit 1, everything else to exit 0.
   - `type stepResult int` internal: `proceed`, `tempFail`, `stop` (stop carries Outcome+Reason).
-  - Metrics written at the end of every run (and before reboot, Task 8) to `reboot-orchestrator-run.prom`: `last_run_timestamp_seconds`, `last_outcome{outcome,reason}`, `consecutive_unsuccessful_runs`, `announced_timestamp_seconds`, `last_reboot_timestamp_seconds` (all `reboot_orchestrator_`-prefixed; HELP texts from §7.7). Counter rules: `blocked`/`failed` with a reboot required ⇒ +1; `rebooting`, `not_required`, `paused` ⇒ 0; `window_closed`, `announced` ⇒ unchanged.
+  - Metrics written at the end of every run (and before reboot, Task 8) to `reboot-orchestrator-run.prom`: `last_run_timestamp_seconds`, `last_outcome{outcome,reason}`, `consecutive_unsuccessful_runs`, `announced_timestamp_seconds`, `last_reboot_timestamp_seconds` (all `reboot_orchestrator_`-prefixed; HELP texts from §7.7). The outcome, reason and time also go to the state (`last_outcome`), also when metrics are off or the config is invalid; `status` reads it first. Counter rules: `blocked`/`failed` with a reboot required ⇒ +1; `rebooting`, `not_required`, `paused` ⇒ 0; `window_closed`, `announced` ⇒ unchanged.
   - Concurrency: `flock` on `RunDir()/run.lock` (non-blocking); held ⇒ `Blocked`, reason `another run in progress`, no metrics write.
   - Sequence implemented here: §7.4 steps 1–7 (pause, config, sentinel + `UpdateSince`, hook validation incl. target members from `TargetHooks`, `RequireHooks`, inhibitors, preconditions, window + cutoff). Steps 8–11 are a call to `r.commit(ctx, …)` that Task 8 implements; until then it returns `Report{Rebooting, "rebooting now"}` without side effects.
   - `func TargetHooks(ctx context.Context, sys sysd.Systemd, phase hook.Phase) ([]hook.Hook, error)` in `internal/runner/targets.go` (Task 9 reuses it) — members of `reboot-orchestrator-<phase>.target` via `TargetWants`, as `Hook{Name: unit, FromTarget: true, After/Before from Unit()}`; precondition and health members must have `Type == "oneshot"` else error.
   - Preconditions: `.hook` entries run via `RunTransient` (`Unit` = `TransientUnitName(precondition,"start",name)`, env `REBOOT_ORCHESTRATOR_PHASE=precondition`, `REBOOT_ORCHESTRATOR_ACTION=start`, `REBOOT_ORCHESTRATOR_REASON_FILE=<RunDir>/reason/<unit>`, `StateDirectory=reboot-orchestrator/hooks/<name>`, timeout = min(hook, ceiling)); target members via `StartUnitWait`, overrun ⇒ `StopUnit` + timeout; read `ExecMainStatus`; non-zero ⇒ `ResetFailed`. Reason: first line of the reason file, else `<phase> <hook> exited <rc>` / `<phase> <hook> killed after <n>s`. The reason file is created empty before each run, owned by the hook's `User` when set (Review Focus 5).
-  - Retry: a `tempFail` in steps 5–7 (or 8, Task 8) sleeps `RetryInterval` and restarts at step 1 while `now + RetryInterval <= windowEnd - Cutoff`; else `WindowClosed` with the last reason. With `IgnoreWindow` a `tempFail` ends `Blocked` with reason `temporary failure: <reason>` at once. Dry run never retries or sleeps.
+  - Retry: a `tempFail` in steps 5–7 (or 8, Task 8) sleeps `RetryInterval` and restarts at step 1 while `now + RetryInterval <= windowEnd - Cutoff`; else `WindowClosed` with the last reason; a run outside every window ends `Blocked` `outside the maintenance window` at once. With `IgnoreWindow` a `tempFail` ends `Blocked` with reason `temporary failure: <reason>` at once. Dry run never retries or sleeps.
   - Dry run prints, per phase, the ordered hook names with `(target)` for unit members, then `would reboot` or `would not reboot: <outcome>: <reason>`; writes no metrics or state.
 
 - [ ] **Step 1: Write the test environment** — `testenv_test.go`: `newEnv(t) *env` with a temp root, default config file containing `MaintenanceWindow=01:00 3h` and `TextfileDirectory=/var/lib/node_exporter/textfile`, `/run/reboot-required` present, a `fake.Systemd`, `clock.Fake{T: 2026-01-02T01:30:00Z}`, and helpers `e.hook(name, body string)`, `e.run(opts) Report`, `e.metric(name) string`, `e.counter() int`.
@@ -293,7 +293,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
   - `package runner`: `type FleetLocker interface { PreReboot(ctx) error; SteadyState(ctx) error }`; `func (r *Runner) commit(ctx context.Context, …) (stepResult, Report)`.
   - Commit sequence (§7.4 steps 8–11):
     1. Fleet lock: `PreReboot` error ⇒ `tempFail`, reason `fleet lock: <Kind or HTTP status>`; success ⇒ `SetLockHeld(now)`; its abort action is `SteadyState` + `ClearLockHeld`.
-    2. Drains in order: before each, `AddDrain(DrainRecord{Hook, Seq, Restore: ExecSpec for ExecRestore with ACTION=restore})` and push its restore on the abort stack; run `ExecStart` (ACTION=start). 0 ⇒ next. 75 ⇒ run abort stack, `tempFail`. Other/timeout ⇒ run abort stack, `Failed`. Abort: restores most-recent first via `RunTransient`, each followed by `RemoveDrain` on exit 0; failures logged only; then the fleet-lock abort if held.
+    2. Drains in order: before each, resolve `User=`/`Group=` (reason file) so a bad user leaves no record, then `AddDrain(DrainRecord{Hook, Seq, Restore: ExecSpec for ExecRestore with ACTION=restore})` and push its restore on the abort stack; run `ExecStart` (ACTION=start). 0 ⇒ next. 75 ⇒ run abort stack, `tempFail`. Other/timeout ⇒ run abort stack, `Failed`. Abort: restores most-recent first via `RunTransient`, each followed by `RemoveDrain` on exit 0; failures logged; then the fleet-lock abort if held, but only when every restore exited 0, no drain record remains and `StartUnits` (steps 4–5) returned nil; otherwise the lock and its record stay, and the log says why.
     3. `SetAnnounced(now)`, write metrics with outcome `announced`, reason `gates passed`, `Clock.Sleep(PreRebootDelay)`.
     4. Stop set = `.hook` stop `Unit`s ∪ `TargetWants("reboot-orchestrator-stop.target")`; `StopBatch`; error ⇒ `StartUnits(stopped)`, abort stack, `Failed` `stop failed: <err>`.
     5. Inhibitors again (any blocking ⇒ treat as reboot refusal below). `SetBootID(current)`, `SetLastReboot(now)`, counter 0, metrics `rebooting`/`rebooting now`, then `Reboot`. Error ⇒ restore previous `LastReboot` (or clear) and previous counter, `StartUnits(stopped)`, abort stack, `Failed` `reboot refused: <err>` (counter then +1 on top of the previous streak).
@@ -370,10 +370,11 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
   [Timer]
   OnCalendar=<window.OnCalendar per window>
   RandomizedDelaySec=<seconds>
+  AccuracySec=1s
   ```
-  `RandomizedDelaySec` = config value or `window.DefaultRandomizedDelay(specs, cfg.CutoffDuration())`, in whole seconds. Invalid config ⇒ the same file with `OnCalendar=*-*-* 00:00:00 UTC` and `RandomizedDelaySec=0`, a message on stderr, return nil (a generator failure must not break boot). Never writes outside `normalDir`.
+  `RandomizedDelaySec` = config value or `window.DefaultRandomizedDelay(specs, cfg.CutoffDuration()+cfg.Timeouts.Precondition)` (preconditions run before the window gate), in whole seconds. Invalid config ⇒ the same file with `OnCalendar=*-*-* 00:00:00 UTC` and `RandomizedDelaySec=0`, a message on stderr, return nil (a generator failure must not break boot). Never writes outside `normalDir`.
 
-- [ ] **Step 1: Write the failing tests** — `TestGenerateDefault` (golden: `OnCalendar=*-*-* 01:00:00 UTC`, `RandomizedDelaySec=8960` for 3h − 30m40s), `TestGenerateTwoWindowsTZ` (`Mon..Fri 23:00 4h` + `Sat,Sun 02:00 6h`, `TimeZone=Europe/Berlin` ⇒ two `OnCalendar=` lines), `TestGenerateExplicitDelay`, `TestGenerateInvalidFallsBack` (unknown key ⇒ fallback content, nil error).
+- [ ] **Step 1: Write the failing tests** — `TestGenerateDefault` (golden: `OnCalendar=*-*-* 01:00:00 UTC`, `RandomizedDelaySec=8660` for 3h − 30m40s − 5min), `TestGenerateTwoWindowsTZ` (`Mon..Fri 23:00 4h` + `Sat,Sun 02:00 6h`, `TimeZone=Europe/Berlin` ⇒ two `OnCalendar=` lines), `TestGenerateExplicitDelay`, `TestGenerateInvalidFallsBack` (unknown key ⇒ fallback content, nil error).
 - [ ] **Step 2: Run** `go test ./internal/generator/` — Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** — Expected: PASS.
@@ -387,13 +388,14 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 - Create: `cmd/reboot-orchestrator/main.go`, `cmd/reboot-orchestrator/commands.go`, `cmd/reboot-orchestrator/main_test.go`
 
 **Interfaces:**
-- Consumes: everything above; `sysd/dbus.New(ctx) (sysd.Systemd, error)` from Task 12 (until then the test injects the fake through `var newSystemd = …`).
+- Consumes: everything above; `sysd/dbus.New(ctx, log) (sysd.Systemd, error)` from Task 12 (until then the test injects the fake through `var newSystemd = …`).
 - Produces: `func main()`; dispatch: `filepath.Base(os.Args[0]) == "reboot-orchestrator-generator"` ⇒ `generator.Generate(paths.Paths{}, os.Args[1])`; else subcommands of §7.8, each `func cmdX(ctx context.Context, env *cliEnv, args []string) int`:
   - `run [--dry-run] [--ignore-maintenance-window]` → exit 1 iff `Failed`.
   - `restore`, `health-check` → exit 1 on error.
   - `status` → lines `timer: enabled|disabled`, `paused: no|yes (<reason>, since <RFC3339>)`, `reboot required: yes|no (since …)`, `maintenance window: <current occurrence or next start>`, `pending restores: <hooks or none>`, `last outcome: <outcome> (<reason>) at <time>`, `fleet lock: held since … | not held`.
   - `pause --reason <text>` (reason required, exit 2 without), `unpause`.
-  - `release-lock` → `SteadyState`, `ClearLockHeld`.
+  - `release-lock [--forget]` → `SteadyState`, `ClearLockHeld`; `--forget` clears the record only, without a server. Takes the run lock non-blocking (held ⇒ exit 1 "run in progress").
+  - `forget-drain <hook> | --all` → removes drain records without running their restore, with a warning; run lock as `release-lock`.
   - `verify [path…]` → no args: config + all hooks + target membership; args: each file parsed alone as config (`.conf`) or hook (`.hook`); prints `ok` or one error per line, exit 1 on any error.
   - `cat <name>` → each source of the merged hook, preceded by `# <path>`, like `systemctl cat`.
   - `metrics` → `reboot-orchestrator-status.prom`: `enabled` (`TimerEnabledActive("reboot-orchestrator.timer")`), `paused`, `reboot_required`, `reboot_required_since_timestamp_seconds` (0 when not required); also runs `sentinel.UpdateSince`.
@@ -417,9 +419,10 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 
 **Interfaces:**
 - Consumes: `sysd.Systemd`.
-- Produces: `func New(ctx context.Context) (sysd.Systemd, error)` using go-systemd `dbus.NewSystemConnectionContext` for systemd and godbus for logind (`org.freedesktop.login1.Manager.ListInhibitors`, `.Reboot(false)`) and timedate1 (`NTPSynchronized`).
-  - `RunTransient`: `StartTransientUnitContext(name, "fail", props, ch)` with `Type=oneshot`, `ExecStartEx` = `[(argv[0], argv, ["no-env-expand"])]`, `RuntimeMaxUSec`, `CollectMode=inactive-or-failed`, `Environment`, `EnvironmentFiles`, `User`, `Group`, `StateDirectory`; wait for job and unit to leave `activating`; exit code from `ExecMainStatus`; `Result=="timeout"` ⇒ `TimedOut`. Fall back to `ExecStart` plus `$$`-escaping of `$` if `ExecStartEx` is rejected (systemd < 247 only; not expected on targets, keep the fallback tiny).
-  - `StopBatch`: one transient oneshot `reboot-orchestrator-stop-batch.service` (`ExecStart=/bin/true`, `Conflicts=` and `After=` none) started in mode `replace`, whose start job pulls stop jobs for all conflicting units into one transaction; wait; `stopped` = units active before and `inactive`/`failed` after; any still `active`/`deactivating` ⇒ error.
+- Produces: `func New(ctx context.Context, log *slog.Logger) (sysd.Systemd, error)` over one shared godbus system-bus connection: go-systemd `dbus.NewConnection` on it for systemd (deliberately not `NewSystemConnectionContext`, which closes the bus when ctx, the signal context, ends while cleanup after a cancelled run still needs it; and a transient unit's `Unref` must come from the connection that took its `AddRef`), godbus for logind (`org.freedesktop.login1.Manager.ListInhibitors`, `.RebootWithFlags`, falling back to `.Reboot(false)`) and timedate1 (`NTPSynchronized`).
+  - `StartUnits`: queues every start job, then waits for each; an error names each unit whose job did not end `done` or that is not active afterwards.
+  - `RunTransient`: `StartTransientUnitContext(name, "fail", props, ch)` with `Type=oneshot`, `ExecStartEx` = `[(argv[0], argv, ["no-env-expand"])]`, `TimeoutStartUSec`, `CollectMode=inactive-or-failed`, `Environment`, `EnvironmentFiles`, `User`, `Group`, `StateDirectory`; wait for job and unit to leave `activating`; exit code from `ExecMainStatus`; `Result=="timeout"` ⇒ `TimedOut`. Fall back to `ExecStart` plus `$$`-escaping of `$` if `ExecStartEx` is rejected (systemd < 247 only; not expected on targets, keep the fallback tiny).
+  - `StopBatch`: one transient oneshot `reboot-orchestrator-stop-batch.service` (`ExecStart=/bin/true`, `Conflicts=` and `After=` on every unit) started in mode `replace`, whose start job pulls stop jobs for all conflicting units into one transaction and ends once they have all stopped; wait; `stopped` = units active before and `inactive`/`failed` after; any still `active`/`deactivating` ⇒ error.
   - Containers: systemd as PID 1 (`--privileged`, `--cgroupns=host`, tmpfs `/run`), the binary and units installed from the build.
 
 - [ ] **Step 1: Write the failing integration tests** (run in each container, via `go test -tags integration ./test/integration/`):
@@ -428,7 +431,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
   - `TestTransientTimeoutKills` — `sleep 60` with `TimeoutSec=2s` ⇒ `TimedOut`, no process left (`pgrep`).
   - `TestNoFailedUnitsLeft` — after a hook exits 3, `systemctl --failed` lists no `reboot-orchestrator-*` unit.
   - `TestStopBatchOrdersByAfter` — units `a.service` and `b.service` (`After=a.service`), each logging its stop time ⇒ b stops before a.
-  - `TestStopBatchFailureReported` — a unit whose `ExecStop` hangs past `TimeoutStopSec=1s` counts as stopped (killed), a unit with `RefuseManualStop=yes` ⇒ error.
+  - `TestStopBatchFailureReported` — a unit whose `ExecStop` hangs past `TimeoutStopSec=1s` counts as stopped (killed); a unit whose `ExecStop` never ends (`TimeoutStopSec=infinity`), stopped under a ctx deadline ⇒ error, and it is reported as stopped.
   - `TestTargetWantsAndOneshot` — enable a oneshot `WantedBy=reboot-orchestrator-precondition.target` ⇒ `TargetWants` lists it, `Unit().Type=="oneshot"`.
   - `TestInhibitorDetected` — `systemd-inhibit --what=shutdown --mode=block sleep 30 &` ⇒ `Inhibitors` returns a blocking one.
   - `TestNodeIDMatchesSystemd` — `fleetlock.NodeID(/etc/machine-id)` equals `systemd-id128 machine-id --app-specific=a3f1c27e5b8d4e09b6c1d2e3f4a5b6c7` with dashes removed.
@@ -448,9 +451,10 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 **Interfaces:**
 - Unit contents (beyond `Description=`):
   - `reboot-orchestrator.service`: `[Unit] After=network-online.target`, `Wants=network-online.target`; `[Service] Type=oneshot`, `ExecStart=/usr/bin/reboot-orchestrator run`. No `[Install]`.
+  - Every service: `StateDirectory=reboot-orchestrator`; run, restore and health check also `RuntimeDirectory=reboot-orchestrator`, `RuntimeDirectoryPreserve=yes` (the directory holds operator hooks and drop-ins too).
   - `reboot-orchestrator.timer`: `[Timer]` with no `OnCalendar` (the generator's drop-in supplies it); `[Install] WantedBy=timers.target`.
-  - `reboot-orchestrator-restore.service`: `After=network-online.target`, `Wants=network-online.target`; `Type=oneshot`, `ExecStart=/usr/bin/reboot-orchestrator restore`, `Restart=on-failure`, `RestartSec=5min`; `[Install] WantedBy=multi-user.target`.
-  - `reboot-orchestrator-health-check.service`: `After=multi-user.target reboot-orchestrator-restore.service time-sync.target`; `Type=oneshot`, `RemainAfterExit=yes`, `ExecStart=/usr/bin/reboot-orchestrator health-check`, `Restart=on-failure`, `RestartSec=5min`; `[Install] WantedBy=multi-user.target`.
+  - `reboot-orchestrator-restore.service`: `After=network-online.target`, `Wants=network-online.target`; `Type=exec` (a long restore must not hold up boot), `ExecStart=/usr/bin/reboot-orchestrator restore`, `Restart=on-failure`, `RestartSec=5min`; `[Install] WantedBy=multi-user.target`.
+  - `reboot-orchestrator-health-check.service`: `After=multi-user.target reboot-orchestrator-restore.service time-sync.target`; `Type=exec`, `RemainAfterExit=yes`, `ExecStart=/usr/bin/reboot-orchestrator health-check`, `Restart=on-failure`, `RestartSec=5min`; `[Install] WantedBy=multi-user.target`. With `Type=exec` it may start while restores run; it retries while a drain record remains.
   - `reboot-orchestrator-metrics.service`/`.timer`: `OnCalendar=hourly`, `RandomizedDelaySec=5min`; `[Install] WantedBy=timers.target`.
   - Targets: `RefuseManualStart=yes`, `RefuseManualStop=yes`, no `[Install]`.
 - `packaging/reboot-orchestrator.conf`: every key of §7.2 commented out with its default and the comment text from the spec.
