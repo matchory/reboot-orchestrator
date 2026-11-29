@@ -192,7 +192,7 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 		return res, rep
 	}
 
-	hooks, err := loadHooks(ctx, r.Paths, r.Sys, cfg)
+	hooks, err := LoadHooks(ctx, r.Paths, r.Sys, cfg)
 	if err != nil {
 		return stop, Report{Blocked, "invalid hooks: " + err.Error()}
 	}

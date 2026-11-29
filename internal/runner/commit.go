@@ -11,6 +11,8 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/hookexec"
+	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
@@ -20,7 +22,7 @@ import (
 func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains, stops []hook.Hook) (stepResult, Report) {
 	st := rn.st
 	// Read up front so a bad read fails before anything changes.
-	bootID, err := r.currentBootID()
+	bootID, err := CurrentBootID(r.Paths)
 	if err != nil {
 		return stop, Report{Failed, "reading boot id: " + err.Error()}
 	}
@@ -62,12 +64,17 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	}
 
 	for i, h := range drains {
-		restore := r.hookSpec(h, "restore", h.ExecRestore, cfg.Timeouts.Drain)
-		if err := st.AddDrain(state.DrainRecord{Hook: h.Name, Seq: i, Restore: restore}); err != nil {
+		rec := state.DrainRecord{Hook: h.Name, Seq: i, Restore: r.exec().Spec(h, "restore", h.ExecRestore, cfg.Timeouts.Drain)}
+		if err := st.AddDrain(rec); err != nil {
 			abort()
 			return stop, Report{Failed, fmt.Sprintf("drain %s: recording: %v", h.Name, err)}
 		}
-		undo = append(undo, func(ctx context.Context) { r.restoreDrain(ctx, st, h.Name, restore) })
+		// A failed restore keeps its record, so it is retried after boot.
+		undo = append(undo, func(ctx context.Context) {
+			if err := r.exec().Restore(ctx, st, rec); err != nil {
+				r.log().Error("restore failed", "hook", h.Name, "err", err)
+			}
+		})
 		if res, rep := r.runDrain(ctx, cfg, h); res != proceed {
 			abort()
 			return res, rep
@@ -126,8 +133,9 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 }
 
 func (r *Runner) runDrain(ctx context.Context, cfg config.Config, h hook.Hook) (stepResult, Report) {
-	spec := r.hookSpec(h, "start", h.ExecStart, cfg.Timeouts.Drain)
-	reasonFile, err := r.prepareReason(spec.Unit, h.User, h.Group)
+	x := r.exec()
+	spec := x.Spec(h, "start", h.ExecStart, cfg.Timeouts.Drain)
+	reasonFile, err := x.PrepareReason(spec.Unit, h.User, h.Group)
 	if err != nil {
 		return stop, Report{Failed, fmt.Sprintf("drain %s: %v", h.Name, err)}
 	}
@@ -137,37 +145,13 @@ func (r *Runner) runDrain(ctx context.Context, cfg config.Config, h hook.Hook) (
 	}
 	switch {
 	case res.TimedOut:
-		return stop, Report{Failed, r.hookReason(hook.Drain, h.Name, reasonFile, "killed after "+seconds(spec.Timeout))}
+		return stop, Report{Failed, x.Reason(string(hook.Drain), h.Name, reasonFile, "killed after "+hookexec.Seconds(spec.Timeout))}
 	case res.ExitCode == 75:
-		return tempFail, Report{Blocked, r.hookReason(hook.Drain, h.Name, reasonFile, "exited 75")}
+		return tempFail, Report{Blocked, x.Reason(string(hook.Drain), h.Name, reasonFile, "exited 75")}
 	case res.ExitCode != 0:
-		return stop, Report{Failed, r.hookReason(hook.Drain, h.Name, reasonFile, fmt.Sprintf("exited %d", res.ExitCode))}
+		return stop, Report{Failed, x.Reason(string(hook.Drain), h.Name, reasonFile, fmt.Sprintf("exited %d", res.ExitCode))}
 	}
 	return proceed, Report{}
-}
-
-// restoreDrain runs a drain's restore; its record goes only once it succeeded,
-// so a failed restore is retried after boot.
-func (r *Runner) restoreDrain(ctx context.Context, st *state.Store, name string, spec sysd.ExecSpec) {
-	// Restoring matters more than the reason file, so it runs regardless.
-	if _, err := r.prepareReason(spec.Unit, spec.User, spec.Group); err != nil {
-		r.log().Error("preparing restore reason file", "hook", name, "err", err)
-	}
-	res, err := r.Sys.RunTransient(ctx, spec)
-	switch {
-	case err != nil:
-		r.log().Error("restore failed", "hook", name, "err", err)
-		return
-	case res.TimedOut:
-		r.log().Error("restore failed", "hook", name, "reason", "killed after "+seconds(spec.Timeout))
-		return
-	case res.ExitCode != 0:
-		r.log().Error("restore failed", "hook", name, "exit_code", res.ExitCode)
-		return
-	}
-	if err := st.RemoveDrain(name); err != nil {
-		r.log().Error("removing drain record", "hook", name, "err", err)
-	}
 }
 
 // releaseLock keeps the lock record when the release fails: the lock is still held.
@@ -204,8 +188,9 @@ func (r *Runner) undoRebootRecords(st *state.Store, prevReboot int64, prevCounte
 	}
 }
 
-func (r *Runner) currentBootID() (string, error) {
-	b, err := fs.ReadFile(r.Paths.FS(), strings.TrimPrefix(r.Paths.BootIDFile(), "/"))
+// CurrentBootID reads the kernel's id of this boot.
+func CurrentBootID(p paths.Paths) (string, error) {
+	b, err := fs.ReadFile(p.FS(), strings.TrimPrefix(p.BootIDFile(), "/"))
 	if err != nil {
 		return "", err
 	}

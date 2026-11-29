@@ -3,12 +3,12 @@ package runner
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
@@ -17,9 +17,9 @@ import (
 
 var phases = []hook.Phase{hook.Precondition, hook.Drain, hook.Stop, hook.Health}
 
-// loadHooks discovers the .hook files and target members of every phase and
+// LoadHooks discovers the .hook files and target members of every phase and
 // orders each phase. Any invalid hook or unresolvable order is an error.
-func loadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.Config) (map[hook.Phase][]hook.Hook, error) {
+func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.Config) (map[hook.Phase][]hook.Hook, error) {
 	d, err := hook.Discover(p, map[hook.Phase]time.Duration{
 		hook.Precondition: cfg.Timeouts.Precondition,
 		hook.Drain:        cfg.Timeouts.Drain,
@@ -89,7 +89,7 @@ func (r *Runner) sentinelRun(cfg config.Config) func(context.Context, []string) 
 			return 0, err
 		}
 		if res.TimedOut {
-			return 0, fmt.Errorf("killed after %s", seconds(cfg.Timeouts.Precondition))
+			return 0, fmt.Errorf("killed after %s", hookexec.Seconds(cfg.Timeouts.Precondition))
 		}
 		return res.ExitCode, nil
 	}
@@ -156,5 +156,3 @@ func (rn *run) windowGate(now time.Time, cutoff time.Duration) (stepResult, Repo
 	}
 	return proceed, Report{}
 }
-
-func seconds(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "s" }
