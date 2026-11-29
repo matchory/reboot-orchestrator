@@ -18,28 +18,28 @@ func (p Paths) Abs(path string) string {
 	return filepath.Join(p.Root, path)
 }
 
-func (p Paths) ConfigFile() string { return ("/etc/reboot-orchestrator/reboot-orchestrator.conf") }
+func (p Paths) ConfigFile() string { return "/etc/reboot-orchestrator/reboot-orchestrator.conf" }
 
 func (p Paths) ConfigDropinDirs() []string {
 	return []string{
-		("/etc/reboot-orchestrator/reboot-orchestrator.conf.d"),
-		("/run/reboot-orchestrator/reboot-orchestrator.conf.d"),
-		("/usr/lib/reboot-orchestrator/reboot-orchestrator.conf.d"),
+		"/etc/reboot-orchestrator/reboot-orchestrator.conf.d",
+		"/run/reboot-orchestrator/reboot-orchestrator.conf.d",
+		"/usr/lib/reboot-orchestrator/reboot-orchestrator.conf.d",
 	}
 }
 
 func (p Paths) HookDirs() []string {
 	return []string{
-		("/etc/reboot-orchestrator/hooks"),
-		("/run/reboot-orchestrator/hooks"),
-		("/usr/local/lib/reboot-orchestrator/hooks"),
-		("/usr/lib/reboot-orchestrator/hooks"),
+		"/etc/reboot-orchestrator/hooks",
+		"/run/reboot-orchestrator/hooks",
+		"/usr/local/lib/reboot-orchestrator/hooks",
+		"/usr/lib/reboot-orchestrator/hooks",
 	}
 }
 
-func (p Paths) StateDir() string   { return ("/var/lib/reboot-orchestrator") }
-func (p Paths) RunDir() string     { return ("/run/reboot-orchestrator") }
-func (p Paths) BootIDFile() string { return ("/proc/sys/kernel/random/boot_id") }
+func (p Paths) StateDir() string   { return "/var/lib/reboot-orchestrator" }
+func (p Paths) RunDir() string     { return "/run/reboot-orchestrator" }
+func (p Paths) BootIDFile() string { return "/proc/sys/kernel/random/boot_id" }
 
 // FS is rooted at Root; unitfile needs the fs.ReadLinkFS that os.DirFS
 // implements to detect /dev/null masks.
