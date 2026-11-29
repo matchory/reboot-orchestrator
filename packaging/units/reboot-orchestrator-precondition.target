@@ -1,0 +1,5 @@
+[Unit]
+Description=Checks that must pass before reboot-orchestrator reboots this host
+Documentation=https://github.com/matchory/reboot-orchestrator
+RefuseManualStart=yes
+RefuseManualStop=yes

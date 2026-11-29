@@ -45,6 +45,12 @@ func sh(t *testing.T, script string) string {
 	return string(out)
 }
 
+// shOut runs script and returns its output, ignoring failure.
+func shOut(script string) string {
+	out, _ := exec.Command("bash", "-c", script).CombinedOutput()
+	return string(out)
+}
+
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

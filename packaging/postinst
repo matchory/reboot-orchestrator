@@ -1,0 +1,21 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+configure)
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || true
+	fi
+	# The timer is never touched: a host reboots itself only once an operator
+	# enables reboot-orchestrator.timer.
+	if [ -z "$2" ]; then
+		# First install only: an upgrade keeps what the operator chose.
+		if [ -d /run/systemd/system ]; then
+			systemctl enable --now reboot-orchestrator-metrics.timer || true
+		else
+			systemctl enable reboot-orchestrator-metrics.timer || true
+		fi
+		systemctl enable reboot-orchestrator-restore.service reboot-orchestrator-health-check.service || true
+	fi
+	;;
+esac

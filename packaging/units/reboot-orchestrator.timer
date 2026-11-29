@@ -1,0 +1,10 @@
+[Unit]
+Description=Start reboot-orchestrator at each maintenance window
+Documentation=https://github.com/matchory/reboot-orchestrator
+
+[Timer]
+# OnCalendar= and RandomizedDelaySec= come from the generator's drop-in, which
+# derives them from MaintenanceWindow= in reboot-orchestrator.conf.
+
+[Install]
+WantedBy=timers.target

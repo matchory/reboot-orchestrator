@@ -1,0 +1,5 @@
+[Unit]
+Description=Services reboot-orchestrator stops before it reboots this host
+Documentation=https://github.com/matchory/reboot-orchestrator
+RefuseManualStart=yes
+RefuseManualStop=yes

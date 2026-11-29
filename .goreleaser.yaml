@@ -1,0 +1,49 @@
+version: 2
+
+project_name: reboot-orchestrator
+
+builds:
+  - main: ./cmd/reboot-orchestrator
+    binary: reboot-orchestrator
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+
+archives:
+  - formats: [tar.gz]
+    files: [LICENSE]
+
+nfpms:
+  - id: deb
+    package_name: reboot-orchestrator
+    formats: [deb]
+    maintainer: Matchory GmbH
+    vendor: Matchory GmbH
+    homepage: https://github.com/matchory/reboot-orchestrator
+    license: MIT
+    description: Reboots systemd hosts safely
+    section: admin
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    contents:
+      - src: /usr/bin/reboot-orchestrator
+        dst: /usr/lib/systemd/system-generators/reboot-orchestrator-generator
+        type: symlink
+      - src: packaging/units/*
+        dst: /usr/lib/systemd/system/
+      - src: packaging/reboot-orchestrator.conf
+        dst: /etc/reboot-orchestrator/reboot-orchestrator.conf
+        type: config|noreplace
+      - dst: /usr/lib/reboot-orchestrator/hooks
+        type: dir
+      - dst: /etc/reboot-orchestrator/hooks
+        type: dir
+    scripts:
+      postinstall: packaging/postinst
+      preremove: packaging/prerm
+      postremove: packaging/postrm
+
+checksum:
+  name_template: checksums.txt

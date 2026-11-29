@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+remove)
+	# Only on removal: an upgrade keeps units enabled and running.
+	systemctl disable --now reboot-orchestrator.timer reboot-orchestrator-metrics.timer || true
+	systemctl disable reboot-orchestrator-restore.service reboot-orchestrator-health-check.service || true
+	systemctl stop reboot-orchestrator.service reboot-orchestrator-restore.service \
+		reboot-orchestrator-health-check.service reboot-orchestrator-metrics.service || true
+	;;
+esac

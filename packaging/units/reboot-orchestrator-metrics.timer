@@ -1,0 +1,10 @@
+[Unit]
+Description=Write reboot-orchestrator metrics hourly
+Documentation=https://github.com/matchory/reboot-orchestrator
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
