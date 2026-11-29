@@ -155,13 +155,13 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 		rn.bindWindow(cfg)
 	}
 
-	res, err := sentinel.Check(ctx, r.Paths, cfg.SentinelPaths, cfg.SentinelCommand, SentinelRun(r.Sys, cfg, sysd.SentinelUnit))
+	required, err := sentinel.Check(ctx, r.Paths, cfg.SentinelPaths, cfg.SentinelCommand, SentinelRun(r.Sys, cfg, sysd.SentinelUnit))
 	if err != nil {
 		return stop, Report{Failed, "reboot sentinel: " + err.Error()}
 	}
-	rn.sentinelNotRequired = res == sentinel.NotRequired
+	rn.sentinelNotRequired = !required
 	if !rn.o.DryRun {
-		if err := sentinel.UpdateSince(rn.st, res, r.Clock.Now().Unix()); err != nil {
+		if err := sentinel.UpdateSince(rn.st, required, r.Clock.Now().Unix()); err != nil {
 			return stop, Report{Failed, "recording reboot required: " + err.Error()}
 		}
 	}

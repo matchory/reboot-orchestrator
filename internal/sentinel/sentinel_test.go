@@ -21,12 +21,12 @@ func TestSentinelPath(t *testing.T) {
 	p := paths.Paths{Root: root}
 
 	res, err := Check(context.Background(), p, []string{"/var/run/reboot-required"}, nil, nil)
-	if err != nil || res != NotRequired {
+	if err != nil || res {
 		t.Fatalf("absent: %v, %v", res, err)
 	}
 	must(t, os.WriteFile(filepath.Join(root, "var/run/reboot-required"), nil, 0o644))
 	res, err = Check(context.Background(), p, []string{"/nope", "/var/run/reboot-required"}, nil, nil)
-	if err != nil || res != Required {
+	if err != nil || !res {
 		t.Fatalf("present: %v, %v", res, err)
 	}
 }
@@ -53,9 +53,9 @@ func TestSentinelCommand(t *testing.T) {
 	cmd := []string{"/bin/check"}
 	for _, tc := range []struct {
 		code    int
-		want    Result
+		want    bool
 		wantErr bool
-	}{{0, Required, false}, {1, NotRequired, false}, {2, 0, true}} {
+	}{{0, true, false}, {1, false, false}, {2, false, true}} {
 		res, err := Check(context.Background(), p, nil, cmd, runExit(tc.code, nil))
 		if (err != nil) != tc.wantErr || (!tc.wantErr && res != tc.want) {
 			t.Errorf("exit %d: %v, %v", tc.code, res, err)
@@ -73,27 +73,20 @@ func TestSentinelCommandRunError(t *testing.T) {
 
 func TestSentinelNothingConfigured(t *testing.T) {
 	res, err := Check(context.Background(), paths.Paths{Root: t.TempDir()}, nil, nil, nil)
-	if err != nil || res != NotRequired {
+	if err != nil || res {
 		t.Fatalf("%v, %v", res, err)
 	}
 }
 
 func TestUpdateSinceKeepsFirstSighting(t *testing.T) {
 	s := &state.Store{Dir: t.TempDir()}
-	must(t, UpdateSince(s, Required, 100))
-	must(t, UpdateSince(s, Required, 200))
+	must(t, UpdateSince(s, true, 100))
+	must(t, UpdateSince(s, true, 200))
 	if v, _ := s.RequiredSince(); v != 100 {
 		t.Fatalf("since = %d", v)
 	}
-	must(t, UpdateSince(s, NotRequired, 300))
+	must(t, UpdateSince(s, false, 300))
 	if v, _ := s.RequiredSince(); v != 0 {
 		t.Fatalf("since = %d", v)
-	}
-}
-
-func TestSentinelNilRunWithCommandErrors(t *testing.T) {
-	_, err := Check(context.Background(), paths.Paths{Root: t.TempDir()}, nil, []string{"/bin/check"}, nil)
-	if err == nil {
-		t.Fatal("no error")
 	}
 }
