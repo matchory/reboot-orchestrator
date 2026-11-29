@@ -104,8 +104,17 @@ func (s Spec) startsOn(d time.Weekday) bool {
 	return false
 }
 
+// orUTC lets callers pass a nil location.
+func orUTC(loc *time.Location) *time.Location {
+	if loc == nil {
+		return time.UTC
+	}
+	return loc
+}
+
 // Current returns the open occurrence; with several, the one that ends last.
 func Current(specs []Spec, loc *time.Location, now time.Time) (Occurrence, bool) {
+	loc = orUTC(loc)
 	var best Occurrence
 	found := false
 	local := now.In(loc)
@@ -130,9 +139,7 @@ func Current(specs []Spec, loc *time.Location, now time.Time) (Occurrence, bool)
 
 // OnCalendar renders the window start as a systemd OnCalendar= expression.
 func OnCalendar(s Spec, loc *time.Location) string {
-	if loc == nil {
-		loc = time.UTC
-	}
+	loc = orUTC(loc)
 	days := ""
 	if len(s.Weekdays) > 0 {
 		days = weekdayList(s.Weekdays) + " "

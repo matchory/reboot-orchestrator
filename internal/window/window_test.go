@@ -150,3 +150,10 @@ func TestOnCalendarNilLocation(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestCurrentNilLocation(t *testing.T) {
+	occ, ok := Current([]Spec{mustParse(t, "01:00 3h")}, nil, utc(2026, 11, 29, 2, 0))
+	if !ok || !occ.Start.Equal(utc(2026, 11, 29, 1, 0)) {
+		t.Errorf("got %+v, %v", occ, ok)
+	}
+}
