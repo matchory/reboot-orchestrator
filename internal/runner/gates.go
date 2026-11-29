@@ -15,9 +15,10 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/window"
 )
 
-// LoadHooks discovers the .hook files and target members of every phase and
-// orders each phase, filling in each hook's timeout; skipped are the hooks whose conditions are false. Any
-// invalid hook or unresolvable order is an error.
+// LoadHooks discovers the .hook files and target members of every phase,
+// fills in each hook's timeout and orders each phase; skipped are the hooks
+// whose conditions are false. Any invalid hook or unresolvable order is an
+// error.
 func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.Config) (byPhase map[hook.Phase][]hook.Hook, skipped []hook.Skip, err error) {
 	ceilings := cfg.Timeouts.Ceilings()
 	d, err := hook.Discover(p, ceilings)

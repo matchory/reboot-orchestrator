@@ -15,7 +15,8 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
-// commit runs §7.4 steps 8–11: fleet lock, drains, announce, stop, reboot.
+// commit takes the fleet lock, runs the drains, announces, stops the stop
+// units and reboots.
 // Whatever fails after the lock or a drain undoes them before returning.
 func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains, stops []hook.Hook) (stepResult, Report) {
 	st := rn.st

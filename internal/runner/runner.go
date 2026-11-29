@@ -131,7 +131,8 @@ func (r *Runner) loop(ctx context.Context, rn *run) Report {
 	}
 }
 
-// attempt runs §7.4 steps 1–7, then hands over to commit.
+// attempt runs the gates (pause, config, sentinel, pending restores, hooks,
+// inhibitors, preconditions, window), then hands over to commit.
 func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 	cfg, cfgErr := config.Load(r.Paths)
 	if cfgErr == nil {
