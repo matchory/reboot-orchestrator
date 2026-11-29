@@ -115,9 +115,12 @@ func (r *Runner) loop(ctx context.Context, rn *run) Report {
 		if rn.o.DryRun || rn.o.IgnoreWindow {
 			return Report{Blocked, "temporary failure: " + rep.Reason}
 		}
+		if !rn.inWindow {
+			return Report{Blocked, "outside the maintenance window"}
+		}
 		interval := rn.cfg.RetryInterval
 		next := r.Clock.Now().Add(interval)
-		if !rn.inWindow || next.After(rn.windowEnd.Add(-rn.cfg.CutoffDuration())) {
+		if next.After(rn.windowEnd.Add(-rn.cfg.CutoffDuration())) {
 			return Report{WindowClosed, rep.Reason}
 		}
 		r.log().Info("temporary failure, retrying", "reason", rep.Reason, "retry_in", interval)

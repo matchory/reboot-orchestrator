@@ -238,6 +238,16 @@ func TestOutsideWindowBlocks(t *testing.T) {
 	want(t, e.run(Options{}), Blocked, "outside the maintenance window")
 }
 
+func TestTempFailOutsideWindowBlocks(t *testing.T) {
+	e := newEnv(t)
+	e.clock.T = at(5, 0)
+	e.sys.InhibitorsList = []sysd.Inhibitor{{What: "shutdown", Who: "backup", Why: "copying", Mode: "block"}}
+	want(t, e.run(Options{}), Blocked, "outside the maintenance window")
+	if len(e.clock.Sleeps) != 0 {
+		t.Fatalf("slept %v", e.clock.Sleeps)
+	}
+}
+
 func TestCutoffBlocks(t *testing.T) {
 	e := newEnv(t)
 	e.clock.T = at(3, 40)
