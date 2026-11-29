@@ -28,7 +28,7 @@ func TargetHooks(ctx context.Context, sys sysd.Systemd, phase hook.Phase) ([]hoo
 		if (phase == hook.Precondition || phase == hook.Health) && u.RemainAfterExit {
 			return nil, fmt.Errorf("%s: wanted by %s but has RemainAfterExit=yes", n, target)
 		}
-		h := hook.Hook{Name: n, Phase: phase, FromTarget: true, After: u.After, Before: u.Before}
+		h := hook.Hook{Name: n, Phase: phase, FromTarget: true, After: u.After, Before: u.Before, User: u.User}
 		if phase == hook.Stop {
 			h.Unit = n
 		}

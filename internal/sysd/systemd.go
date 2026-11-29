@@ -33,6 +33,8 @@ type UnitInfo struct {
 	Before          []string
 	ExecMainStatus  int
 	RemainAfterExit bool
+	// User is the service's User=, empty for root or unset.
+	User string
 }
 
 type Inhibitor struct {
@@ -43,9 +45,10 @@ type Inhibitor struct {
 }
 
 type Systemd interface {
-	// RunTransient runs a oneshot transient unit with RuntimeMaxSec=Timeout,
-	// CollectMode=inactive-or-failed and ExecStartEx flag no-env-expand, and
-	// waits for it to exit.
+	// RunTransient runs a oneshot transient unit with TimeoutStartSec=Timeout
+	// (RuntimeMaxSec= does not apply to oneshot units), CollectMode=
+	// inactive-or-failed and ExecStartEx flag no-env-expand, and waits for it
+	// to exit. Cancelling ctx stops the unit before RunTransient returns.
 	RunTransient(ctx context.Context, s ExecSpec) (ExecResult, error)
 	TargetWants(ctx context.Context, target string) ([]string, error)
 	Unit(ctx context.Context, name string) (UnitInfo, error)
@@ -56,7 +59,8 @@ type Systemd interface {
 	StopUnit(ctx context.Context, name string) error
 	ResetFailed(ctx context.Context, name string) error
 	// StopBatch stops units in one transaction; stopped are the units that
-	// were active before and are now inactive or failed.
+	// were active before and are now inactive or failed. On an error, stopped
+	// also holds the units whose stop may still be under way.
 	StopBatch(ctx context.Context, units []string) (stopped []string, err error)
 	// StartUnits starts units best effort and logs failures.
 	StartUnits(ctx context.Context, units []string)

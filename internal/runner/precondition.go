@@ -13,7 +13,7 @@ import (
 func (r *Runner) runPrecondition(ctx context.Context, cfg config.Config, h hook.Hook) (stepResult, Report) {
 	ceiling := cfg.Timeouts.Precondition
 	if h.FromTarget {
-		return r.runPreconditionUnit(ctx, h.Name, ceiling)
+		return r.runPreconditionUnit(ctx, h.Name, h.User, ceiling)
 	}
 	x := r.exec()
 	spec := x.Spec(h, "start", h.ExecStart, ceiling)
@@ -38,9 +38,9 @@ func (r *Runner) exec() hookexec.Exec {
 	return hookexec.Exec{Paths: r.Paths, Sys: r.Sys, Log: r.log()}
 }
 
-func (r *Runner) runPreconditionUnit(ctx context.Context, name string, timeout time.Duration) (stepResult, Report) {
+func (r *Runner) runPreconditionUnit(ctx context.Context, name, userName string, timeout time.Duration) (stepResult, Report) {
 	x := r.exec()
-	reasonFile, err := x.PrepareReason(name, "", "")
+	reasonFile, err := x.PrepareMemberReason(name, userName)
 	if err != nil {
 		return stop, Report{Blocked, fmt.Sprintf("precondition %s: %v", name, err)}
 	}

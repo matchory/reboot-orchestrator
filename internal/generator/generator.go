@@ -17,8 +17,8 @@ import (
 const fallback = "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\n"
 
 // Generate writes the timer drop-in into normalDir; the caller reports a
-// write error. Invalid configuration
-// yields a fallback drop-in and no error: a generator must never fail boot.
+// write error. Invalid configuration yields a fallback drop-in and no error:
+// a generator must never fail boot.
 func Generate(p paths.Paths, normalDir string) error {
 	content, err := render(p)
 	if err != nil {

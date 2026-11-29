@@ -276,7 +276,7 @@ Commands use systemd's command-line quoting, no shell, no specifiers; a hook
 wanting a shell writes `/bin/sh -c '…'`.
 
 **Execution.** Each command runs as a transient oneshot service
-`reboot-orchestrator-<phase>-<hook>.service` with `RuntimeMaxSec=` set to the
+`reboot-orchestrator-<phase>-<hook>.service` with `TimeoutStartSec=` set to the
 effective timeout (a timeout kills the whole cgroup),
 `CollectMode=inactive-or-failed` (no failed units left behind), output in the
 journal under that unit, and `StateDirectory=reboot-orchestrator/hooks/<hook>`

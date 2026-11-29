@@ -138,6 +138,21 @@ func (e Exec) Reason(phase, name, reasonFile, detail string) string {
 
 func (e Exec) reasonPath(unit string) string { return path.Join(e.Paths.RunDir(), "reason", unit) }
 
+// PrepareMemberReason is PrepareReason for a target member. A User= that does
+// not resolve (DynamicUser=) leaves the file root's: the member still runs and
+// only its reason may be lost.
+func (e Exec) PrepareMemberReason(unit, userName string) (string, error) {
+	logical, err := e.PrepareReason(unit, userName, "")
+	var lerr lookupError
+	if errors.As(err, &lerr) {
+		e.log().Warn("reason file left owned by root", "unit", unit, "err", err)
+		return e.reasonPath(unit), nil
+	}
+	return logical, err
+}
+
+type lookupError struct{ error }
+
 // PrepareReason creates an empty reason file for unit, owned by userName (and
 // groupName, else the user's primary group) when set so the hook can write it,
 // and returns its logical path.
@@ -163,7 +178,7 @@ func (e Exec) PrepareReason(unit, userName, groupName string) (string, error) {
 	}
 	u, err := user.Lookup(userName)
 	if err != nil {
-		return "", fmt.Errorf("User=%s: %w", userName, err)
+		return "", lookupError{fmt.Errorf("User=%s: %w", userName, err)}
 	}
 	uid, err := strconv.Atoi(u.Uid)
 	if err != nil {
@@ -173,7 +188,7 @@ func (e Exec) PrepareReason(unit, userName, groupName string) (string, error) {
 	if groupName != "" {
 		g, err := user.LookupGroup(groupName)
 		if err != nil {
-			return "", fmt.Errorf("Group=%s: %w", groupName, err)
+			return "", lookupError{fmt.Errorf("Group=%s: %w", groupName, err)}
 		}
 		gidStr = g.Gid
 	}

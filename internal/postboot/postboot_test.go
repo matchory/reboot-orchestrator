@@ -683,6 +683,17 @@ func TestHealthTargetMember(t *testing.T) {
 			t.Fatalf("calls %q, want %q", got, want)
 		}
 	})
+	t.Run("unresolvable User= still runs", func(t *testing.T) {
+		e := newEnv(t)
+		e.sys.Wants = map[string][]string{target: {"web-ok.service"}}
+		e.sys.Units = map[string]sysd.UnitInfo{"web-ok.service": {Type: "oneshot", User: "no-such-user-xyz"}}
+		if err := e.healthCheck(); err != nil {
+			t.Fatal(err)
+		}
+		if c := e.calls("startwait "); len(c) != 1 {
+			t.Fatalf("calls %q", e.sys.CallLog())
+		}
+	})
 	t.Run("RemainAfterExit rejected", func(t *testing.T) {
 		e := newEnv(t)
 		e.config("[Timeouts]\nHealthCheckSec=10s\n")

@@ -520,3 +520,24 @@ func TestReasonFileGroup(t *testing.T) {
 		t.Fatalf("hook ran: %v", e.sys.CallLog())
 	}
 }
+
+func TestTargetMemberUser(t *testing.T) {
+	me, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, name := range []string{me.Username, "no-such-user-xyz"} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.sys.Wants = map[string][]string{"reboot-orchestrator-precondition.target": {"db-ok.service"}}
+			e.sys.Units = map[string]sysd.UnitInfo{"db-ok.service": {Type: "oneshot", ExecMainStatus: 1, User: name}}
+			want(t, e.run(Options{}), Blocked, "precondition db-ok.service exited 1")
+			if got := e.calls("startwait db-ok.service"); len(got) != 1 {
+				t.Fatalf("calls %v", e.sys.CallLog())
+			}
+			if _, err := os.Stat(e.p.Abs("/run/reboot-orchestrator/reason/db-ok.service")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

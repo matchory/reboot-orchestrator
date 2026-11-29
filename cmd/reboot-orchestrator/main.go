@@ -22,12 +22,8 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
+	sysdbus "github.com/matchory/reboot-orchestrator/internal/sysd/dbus"
 )
-
-// newSystemd is replaced by the D-Bus implementation.
-var newSystemd = func(ctx context.Context) (sysd.Systemd, error) {
-	return nil, errors.New("systemd connection not implemented")
-}
 
 // cliEnv is everything a command touches outside its arguments, so tests can
 // swap it.
@@ -64,7 +60,7 @@ func main() {
 	env := &cliEnv{
 		Paths:      paths.Paths{},
 		Clock:      clock.Real{},
-		NewSystemd: newSystemd,
+		NewSystemd: sysdbus.New,
 		Getenv:     os.Getenv,
 		Stdout:     os.Stdout,
 		Stderr:     os.Stderr,

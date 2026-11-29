@@ -141,7 +141,7 @@ func (p *PostBoot) attempt(ctx context.Context, cfg config.Config) error {
 func (p *PostBoot) runHealth(ctx context.Context, x hookexec.Exec, cfg config.Config, h hook.Hook) error {
 	ceiling := cfg.Timeouts.Health
 	if h.FromTarget {
-		reasonFile, err := x.PrepareReason(h.Name, "", "")
+		reasonFile, err := x.PrepareMemberReason(h.Name, h.User)
 		if err != nil {
 			return fmt.Errorf("health %s: %w", h.Name, err)
 		}
