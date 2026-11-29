@@ -206,7 +206,7 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 }
 
 func printHooks(w io.Writer, hooks map[hook.Phase][]hook.Hook, skipped []hook.Skip) {
-	for _, ph := range phases {
+	for _, ph := range hook.Phases {
 		fmt.Fprintf(w, "%s:\n", ph)
 		for _, h := range hooks[ph] {
 			if h.FromTarget {

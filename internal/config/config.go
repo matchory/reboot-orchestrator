@@ -22,7 +22,7 @@ type Config struct {
 	RetryInterval     time.Duration
 	Cutoff            *time.Duration // nil: Timeouts.Drain + PreRebootDelay
 	PreRebootDelay    time.Duration
-	RequireHooks      []string
+	RequireHooks      []hook.Phase
 	SentinelPaths     []string
 	SentinelCommand   []string
 	Timeouts          Timeouts
@@ -173,14 +173,12 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 	case "Reboot.PreRebootDelaySec":
 		return dur(&c.PreRebootDelay, def.PreRebootDelay)
 	case "Reboot.RequireHooks":
-		var phases []string
+		var phases []hook.Phase
 		for _, ph := range strings.Fields(a.Value) {
-			switch ph {
-			case "precondition", "drain", "stop", "health":
-				phases = append(phases, ph)
-			default:
+			if !hook.Phase(ph).Valid() {
 				return fmt.Errorf("unknown phase %q", ph)
 			}
+			phases = append(phases, hook.Phase(ph))
 		}
 		if !seen[id] {
 			c.RequireHooks = nil

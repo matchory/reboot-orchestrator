@@ -9,12 +9,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/atomicfile"
+	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
@@ -41,9 +41,6 @@ type pauseRecord struct {
 	Reason string `json:"reason"`
 	Since  int64  `json:"since"`
 }
-
-// The hook name becomes a file name, so only the validated form is allowed.
-var hookName = regexp.MustCompile(`^[a-z0-9@._-]+\.hook$`)
 
 func (s *Store) path(name string) string { return filepath.Join(s.Dir, name) }
 
@@ -172,7 +169,7 @@ func (s *Store) SetLastOutcome(o Outcome) error {
 }
 
 func (s *Store) AddDrain(r DrainRecord) error {
-	if !hookName.MatchString(r.Hook) {
+	if !hook.ValidName(r.Hook) {
 		return fmt.Errorf("invalid hook name %q", r.Hook)
 	}
 	data, err := json.Marshal(r)
@@ -182,11 +179,11 @@ func (s *Store) AddDrain(r DrainRecord) error {
 	return s.write(filepath.Join("drained", r.Hook), data)
 }
 
-func (s *Store) RemoveDrain(hook string) error {
-	if !hookName.MatchString(hook) {
-		return fmt.Errorf("invalid hook name %q", hook)
+func (s *Store) RemoveDrain(name string) error {
+	if !hook.ValidName(name) {
+		return fmt.Errorf("invalid hook name %q", name)
 	}
-	return s.remove(filepath.Join("drained", hook))
+	return s.remove(filepath.Join("drained", name))
 }
 
 // Drains returns the records by Seq ascending.
@@ -201,7 +198,7 @@ func (s *Store) Drains() ([]DrainRecord, error) {
 	}
 	var out []DrainRecord
 	for _, e := range entries {
-		if !hookName.MatchString(e.Name()) {
+		if !hook.ValidName(e.Name()) {
 			continue // in-flight temp files
 		}
 		data, err := os.ReadFile(filepath.Join(dir, e.Name()))

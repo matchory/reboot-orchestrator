@@ -22,6 +22,17 @@ const (
 	Health       Phase = "health"
 )
 
+// Phases are the phases in the order a reboot runs them.
+var Phases = []Phase{Precondition, Drain, Stop, Health}
+
+func (p Phase) Valid() bool { return slices.Contains(Phases, p) }
+
+var nameRE = regexp.MustCompile(`^[a-z0-9@._-]+\.hook$`)
+
+// ValidName reports whether name is a valid hook file name; it also becomes
+// a file name in the state directory.
+func ValidName(name string) bool { return nameRE.MatchString(name) }
+
 type Hook struct {
 	Name        string // "x.hook", or a unit name for target members
 	Phase       Phase
@@ -70,9 +81,7 @@ func Parse(f *unitfile.File, ceilings map[Phase]time.Duration) (Hook, error) {
 		return fail("Phase= is required")
 	}
 	h := Hook{Name: f.Name, Phase: Phase(ph), Sources: f.Sources}
-	switch h.Phase {
-	case Precondition, Drain, Stop, Health:
-	default:
+	if !h.Phase.Valid() {
 		return fail("unknown Phase=%s", ph)
 	}
 	allowed := allowedKeys(h.Phase)

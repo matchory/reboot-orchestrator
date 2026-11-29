@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/unitfile"
 )
@@ -52,7 +53,7 @@ func TestLoadOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.PreRebootDelay != 10*time.Second || !reflect.DeepEqual(c.RequireHooks, []string{"drain", "stop"}) ||
+	if c.PreRebootDelay != 10*time.Second || !reflect.DeepEqual(c.RequireHooks, []hook.Phase{hook.Drain, hook.Stop}) ||
 		c.Cutoff == nil || *c.Cutoff != time.Hour || c.TimeZone.String() != "Europe/Berlin" || c.FailOnFailedUnits {
 		t.Errorf("got %+v", c)
 	}

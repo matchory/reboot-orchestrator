@@ -15,8 +15,6 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/window"
 )
 
-var phases = []hook.Phase{hook.Precondition, hook.Drain, hook.Stop, hook.Health}
-
 // LoadHooks discovers the .hook files and target members of every phase and
 // orders each phase, filling in each hook's timeout; skipped are the hooks whose conditions are false. Any
 // invalid hook or unresolvable order is an error.
@@ -43,14 +41,9 @@ func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.
 		if h.Timeout == 0 {
 			h.Timeout = ceilings[h.Phase]
 		}
-		if h.FromTarget {
-			// A unit's own After=/Before= name systemd's units too; only
-			// edges between hooks and members order a phase.
-			h.After, h.Before = onlyKnown(h.After, known), onlyKnown(h.Before, known)
-		}
 		byPhase[h.Phase] = append(byPhase[h.Phase], h)
 	}
-	for _, ph := range phases {
+	for _, ph := range hook.Phases {
 		ordered, err := hook.Order(byPhase[ph], known)
 		if err != nil {
 			return nil, nil, err
@@ -60,19 +53,9 @@ func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.
 	return byPhase, d.Skipped, nil
 }
 
-func onlyKnown(names []string, known map[string]bool) []string {
-	var out []string
-	for _, n := range names {
-		if known[n] {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
 func requireHooks(cfg config.Config, hooks map[hook.Phase][]hook.Hook) error {
 	for _, ph := range cfg.RequireHooks {
-		if len(hooks[hook.Phase(ph)]) == 0 {
+		if len(hooks[ph]) == 0 {
 			return fmt.Errorf("RequireHooks=%s but there is no %s hook", ph, ph)
 		}
 	}

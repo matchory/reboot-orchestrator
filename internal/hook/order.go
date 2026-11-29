@@ -6,10 +6,11 @@ import (
 	"strings"
 )
 
-// Order sorts the hooks of one phase topologically; known holds the names of
-// hooks and units of other phases, whose edges are ignored. An edge to any
-// other unit is ignored too (systemd orders those), but one to an unknown
-// .hook is an error, as it is most likely a typo.
+// Order sorts the hooks of one phase topologically by the After=/Before=
+// edges between them. An edge to a name in known (the hooks and units of
+// other phases) or to anything that is not a .hook, such as the units a
+// target member's own ordering names, is ignored: systemd orders those. An
+// edge to an unknown .hook is an error, as it is most likely a typo.
 func Order(hooks []Hook, known map[string]bool) ([]Hook, error) {
 	byName := make(map[string]Hook, len(hooks))
 	for _, h := range hooks {

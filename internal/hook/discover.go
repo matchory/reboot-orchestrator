@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"regexp"
 	"strings"
 	"time"
 
@@ -24,8 +23,6 @@ type Skip struct {
 	Condition string // the first false one, as "Key=value"
 }
 
-var nameRE = regexp.MustCompile(`^[a-z0-9@._-]+\.hook$`)
-
 func Discover(p paths.Paths, ceilings map[Phase]time.Duration) (Discovery, error) {
 	return discoverFS(p.HookDirs(), p.FS(), ceilings)
 }
@@ -38,7 +35,7 @@ func discoverFS(dirs []string, fsys fs.FS, ceilings map[Phase]time.Duration) (Di
 	}
 	var d Discovery
 	for _, n := range names {
-		if !nameRE.MatchString(n) {
+		if !ValidName(n) {
 			return Discovery{}, fmt.Errorf("%s: invalid hook name", n)
 		}
 		f, err := unitfile.Load(n, dirs, fsys)
