@@ -259,6 +259,38 @@ func TestRestoreRefusesDuringRun(t *testing.T) {
 	unlock()
 }
 
+// restoreOnSleep runs the restore command while the health check waits, as
+// the restore service does when the health check starts first.
+type restoreOnSleep struct {
+	*clock.Fake
+	e   *env
+	err error
+}
+
+func (c *restoreOnSleep) Sleep(ctx context.Context, d time.Duration) error {
+	if len(c.Sleeps) == 0 {
+		c.err = c.e.restore()
+	}
+	return c.Fake.Sleep(ctx, d)
+}
+
+func TestRestoreProceedsDuringHealthCheck(t *testing.T) {
+	e := newEnv(t)
+	e.addDrain("a.hook", 0)
+	pb := e.postBoot()
+	c := &restoreOnSleep{Fake: e.clock, e: e}
+	pb.Clock = c
+	if err := pb.HealthCheck(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if c.err != nil {
+		t.Fatalf("restore: %v", c.err)
+	}
+	if recs, err := e.store().Drains(); err != nil || len(recs) != 0 {
+		t.Fatalf("drain records %v, %v", recs, err)
+	}
+}
+
 func TestRestoreNothingRecorded(t *testing.T) {
 	e := newEnv(t)
 	if err := e.restore(); err != nil {

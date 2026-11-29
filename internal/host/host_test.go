@@ -27,6 +27,40 @@ func TestLockRun(t *testing.T) {
 	unlock2()
 }
 
+func TestLockRunShared(t *testing.T) {
+	p := paths.Paths{Root: t.TempDir()}
+	unlockEx, err := LockRun(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LockRunShared(p); !errors.Is(err, ErrLocked) {
+		t.Fatalf("shared under exclusive: %v", err)
+	}
+	unlockEx()
+
+	unlockSh, err := LockRunShared(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlockSh2, err := LockRunShared(p)
+	if err != nil {
+		t.Fatalf("shared beside shared: %v", err)
+	}
+	if _, err := LockRun(p); !errors.Is(err, ErrLocked) {
+		t.Fatalf("exclusive under shared: %v", err)
+	}
+	unlockSh()
+	if _, err := LockRun(p); !errors.Is(err, ErrLocked) {
+		t.Fatalf("exclusive under the other shared: %v", err)
+	}
+	unlockSh2()
+	unlock, err := LockRun(p)
+	if err != nil {
+		t.Fatalf("after unlock: %v", err)
+	}
+	unlock()
+}
+
 func TestCurrentBootID(t *testing.T) {
 	root := t.TempDir()
 	p := paths.Paths{Root: root}

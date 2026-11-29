@@ -16,8 +16,20 @@ import (
 
 var ErrLocked = errors.New("run in progress")
 
-// LockRun takes the run lock without waiting; ErrLocked if another command holds it.
+// LockRun takes the run lock exclusively without waiting; ErrLocked if any
+// other command holds it.
 func LockRun(p paths.Paths) (unlock func(), err error) {
+	return lockRun(p, syscall.LOCK_EX)
+}
+
+// LockRunShared takes the run lock shared without waiting; ErrLocked if a
+// command holds it exclusively. The health check holds it shared so that
+// restore, which only probes it, still runs beside it.
+func LockRunShared(p paths.Paths) (unlock func(), err error) {
+	return lockRun(p, syscall.LOCK_SH)
+}
+
+func lockRun(p paths.Paths, mode int) (unlock func(), err error) {
 	dir := p.Abs(p.RunDir())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("run lock: %w", err)
@@ -26,7 +38,7 @@ func LockRun(p paths.Paths) (unlock func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("run lock: %w", err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := syscall.Flock(int(f.Fd()), mode|syscall.LOCK_NB); err != nil {
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, ErrLocked

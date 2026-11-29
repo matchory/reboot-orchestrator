@@ -26,7 +26,7 @@ const (
 // success and then releases the fleet lock. On failure the lock stays held.
 func (p *PostBoot) HealthCheck(ctx context.Context) error {
 	p = p.withLog()
-	unlock, err := host.LockRun(p.Paths)
+	unlock, err := host.LockRunShared(p.Paths)
 	if err != nil {
 		return err
 	}

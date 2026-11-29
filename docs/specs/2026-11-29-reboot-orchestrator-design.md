@@ -316,7 +316,10 @@ else or a timeout is a failure.
   order, for drains recorded in `/var/lib/reboot-orchestrator/drained/`; the
   record goes once restore exits 0, and a failing restore is retried, then
   the unit's `Restart=` tries again. `restore` refuses while a run is in
-  progress (that run restores its own drains). A drain's `User=`/`Group=`
+  progress (that run restores its own drains), but not while a health check
+  runs, which waits for it. `run`, `release-lock` and `forget-drain` take
+  the run lock (`/run/reboot-orchestrator/run.lock`) exclusively, the health
+  check shared, and `restore` only probes it shared; none waits for it. A drain's `User=`/`Group=`
   are resolved before its record is written, so a bad user leaves no record.
   A restore must be safe after a drain that took nothing, must wait for its
   own service itself, and must leave the host as the drain found it: a hook
@@ -450,7 +453,7 @@ row, host did not return healthy, paused for 24h, metrics stale.
 | Command | Does |
 |---|---|
 | `run [--dry-run] [--ignore-maintenance-window]` | §7.4. `--dry-run` runs steps 1–7, preconditions included, prints the resolved hooks per phase, the hooks a false condition skips (`skipped: x.hook (ConditionPathExists=…)`), and "would reboot" or the reason; changes nothing |
-| `restore` | Pending restores after boot; refuses (exit 1, "run in progress") while a run holds the run lock |
+| `restore` | Pending restores after boot; refuses (exit 1, "run in progress") while a run holds the run lock, not while a health check does (§7.4) |
 | `health-check` | §7.4 |
 | `status` | Timer state, paused, sentinel, window, pending restores, last outcome (from the state), fleet lock held |
 | `pause --reason <text>`, `unpause` | Operator hold |

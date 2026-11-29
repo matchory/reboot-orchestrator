@@ -52,12 +52,13 @@ func (p *PostBoot) store() *state.Store {
 // It refuses while a run is in progress, whose own abort restores its drains.
 func (p *PostBoot) Restore(ctx context.Context) error {
 	p = p.withLog()
-	unlock, err := host.LockRun(p.Paths)
+	// Only a run holds the lock exclusively; the health check, which waits
+	// for this restore, holds it shared. Not held while restoring: a run that
+	// starts meanwhile blocks on the drain records.
+	unlock, err := host.LockRunShared(p.Paths)
 	if err != nil {
 		return err
 	}
-	// Not held while restoring: a run that starts meanwhile blocks on the
-	// drain records.
 	unlock()
 	cfg, err := config.Load(p.Paths)
 	if err != nil {
