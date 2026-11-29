@@ -18,6 +18,7 @@ import (
 
 	"github.com/matchory/reboot-orchestrator/internal/clock"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
@@ -239,6 +240,29 @@ func TestRestoreReverseOrderAndClears(t *testing.T) {
 	if len(e.clock.Sleeps) != 0 {
 		t.Fatalf("slept %v", e.clock.Sleeps)
 	}
+}
+
+func TestRestoreRefusesDuringRun(t *testing.T) {
+	e := newEnv(t)
+	e.addDrain("a.hook", 0)
+	unlock, err := host.LockRun(e.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantErr(t, e.restore(), "run in progress")
+	if c := e.sys.CallLog(); len(c) != 0 {
+		t.Fatalf("systemd calls %q", c)
+	}
+	unlock()
+	// The lock is not kept while restoring: a run only blocks on the records.
+	if err := e.restore(); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err = host.LockRun(e.p)
+	if err != nil {
+		t.Fatalf("run lock left held: %v", err)
+	}
+	unlock()
 }
 
 func TestRestoreNothingRecorded(t *testing.T) {

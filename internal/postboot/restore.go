@@ -14,6 +14,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/clock"
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hookexec"
+	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -47,7 +48,18 @@ func (p *PostBoot) store() *state.Store {
 
 // Restore undoes every recorded drain, most recent first, from the command
 // recorded at drain time. Failed restores are retried until HealthCheckSec.
+// It refuses while a run is in progress, whose own abort restores its drains.
 func (p *PostBoot) Restore(ctx context.Context) error {
+	unlock, err := host.LockRun(p.Paths)
+	if errors.Is(err, host.ErrLocked) {
+		return errors.New("run in progress")
+	}
+	if err != nil {
+		return fmt.Errorf("run lock: %w", err)
+	}
+	// Not held while restoring: a run that starts meanwhile blocks on the
+	// drain records.
+	unlock()
 	cfg, err := config.Load(p.Paths)
 	if err != nil {
 		// Records carry everything a restore needs, so they still run.
