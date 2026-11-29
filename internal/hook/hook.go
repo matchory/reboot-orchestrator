@@ -133,8 +133,11 @@ func Parse(f *unitfile.File, ceilings map[Phase]time.Duration) (Hook, error) {
 var unitNameRE = regexp.MustCompile(`^[a-zA-Z0-9:_.\\@-]+\.(service|socket|device|mount|automount|swap|target|path|timer|slice|scope)$`)
 
 func validUnitName(u string) error {
-	if len(u) > 255 || !unitNameRE.MatchString(u) || strings.HasPrefix(u, ".") || strings.Contains(u, "@.") {
-		return fmt.Errorf("not a valid unit name (a template needs an instance)")
+	if len(u) > 255 || !unitNameRE.MatchString(u) || strings.HasPrefix(u, ".") {
+		return fmt.Errorf("not a valid unit name")
+	}
+	if strings.Contains(u, "@.") {
+		return fmt.Errorf("a template unit needs an instance")
 	}
 	return nil
 }

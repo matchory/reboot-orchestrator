@@ -165,3 +165,12 @@ func TestParseStopUnitName(t *testing.T) {
 		}
 	}
 }
+
+func TestParseStopUnitNameMessages(t *testing.T) {
+	for u, want := range map[string]string{"x.foo": "not a valid unit name", "x@.service": "needs an instance"} {
+		_, err := Parse(load(t, "a.hook", "[Hook]\nPhase=stop\nUnit="+u+"\n"), ceilings)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", u, err, want)
+		}
+	}
+}
