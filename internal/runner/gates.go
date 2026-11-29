@@ -1,0 +1,133 @@
+package runner
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/matchory/reboot-orchestrator/internal/config"
+	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/paths"
+	"github.com/matchory/reboot-orchestrator/internal/sysd"
+	"github.com/matchory/reboot-orchestrator/internal/window"
+)
+
+var phases = []hook.Phase{hook.Precondition, hook.Drain, hook.Stop, hook.Health}
+
+// loadHooks discovers the .hook files and target members of every phase and
+// orders each phase. Any invalid hook or unresolvable order is an error.
+func loadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.Config) (map[hook.Phase][]hook.Hook, error) {
+	d, err := hook.Discover(p, map[hook.Phase]time.Duration{
+		hook.Precondition: cfg.Timeouts.Precondition,
+		hook.Drain:        cfg.Timeouts.Drain,
+		hook.Health:       cfg.Timeouts.Health,
+	})
+	if err != nil {
+		return nil, err
+	}
+	all := d.Hooks
+	for _, ph := range []hook.Phase{hook.Precondition, hook.Stop, hook.Health} {
+		th, err := TargetHooks(ctx, sys, ph)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, th...)
+	}
+	known := map[string]bool{}
+	for _, h := range all {
+		known[h.Name] = true
+	}
+	byPhase := map[hook.Phase][]hook.Hook{}
+	for _, h := range all {
+		if h.FromTarget {
+			// A unit's own After=/Before= name systemd's units too; only
+			// edges between hooks and members order a phase.
+			h.After, h.Before = onlyKnown(h.After, known), onlyKnown(h.Before, known)
+		}
+		byPhase[h.Phase] = append(byPhase[h.Phase], h)
+	}
+	for _, ph := range phases {
+		ordered, err := hook.Order(byPhase[ph], known)
+		if err != nil {
+			return nil, err
+		}
+		byPhase[ph] = ordered
+	}
+	return byPhase, nil
+}
+
+func onlyKnown(names []string, known map[string]bool) []string {
+	var out []string
+	for _, n := range names {
+		if known[n] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func requireHooks(cfg config.Config, hooks map[hook.Phase][]hook.Hook) error {
+	for _, ph := range cfg.RequireHooks {
+		if len(hooks[hook.Phase(ph)]) == 0 {
+			return fmt.Errorf("RequireHooks=%s but there is no %s hook", ph, ph)
+		}
+	}
+	return nil
+}
+
+func (r *Runner) sentinelRun(cfg config.Config) func(context.Context, []string) (int, error) {
+	return func(ctx context.Context, argv []string) (int, error) {
+		res, err := r.Sys.RunTransient(ctx, sysd.ExecSpec{
+			Unit:    "reboot-orchestrator-sentinel.service",
+			Argv:    argv,
+			Timeout: cfg.Timeouts.Precondition,
+		})
+		if err != nil {
+			return 0, err
+		}
+		if res.TimedOut {
+			return 0, fmt.Errorf("killed after %s", seconds(cfg.Timeouts.Precondition))
+		}
+		return res.ExitCode, nil
+	}
+}
+
+func (r *Runner) inhibitorGate(ctx context.Context) (stepResult, Report) {
+	list, err := r.Sys.Inhibitors(ctx)
+	if err != nil {
+		return stop, Report{Failed, "listing shutdown inhibitors: " + err.Error()}
+	}
+	for _, i := range list {
+		if sysd.BlocksShutdown(i) {
+			return tempFail, Report{Blocked, fmt.Sprintf("shutdown inhibited by %s: %s", i.Who, i.Why)}
+		}
+	}
+	return proceed, Report{}
+}
+
+// bindWindow fixes the run to the window its start falls in.
+func (rn *run) bindWindow(cfg config.Config) error {
+	specs := make([]window.Spec, 0, len(cfg.MaintenanceWindows))
+	for _, w := range cfg.MaintenanceWindows {
+		s, err := window.Parse(w)
+		if err != nil {
+			return err
+		}
+		specs = append(specs, s)
+	}
+	occ, ok := window.Current(specs, cfg.TimeZone, rn.start)
+	rn.windowBound, rn.inWindow, rn.windowEnd = true, ok, occ.End
+	return nil
+}
+
+func (rn *run) windowGate(now time.Time, cutoff time.Duration) (stepResult, Report) {
+	if !rn.inWindow {
+		return stop, Report{Blocked, "outside the maintenance window"}
+	}
+	if left := rn.windowEnd.Sub(now); left < cutoff {
+		return stop, Report{Blocked, fmt.Sprintf("%s left in the maintenance window, less than the cutoff %s", max(left, 0).Round(time.Second), cutoff)}
+	}
+	return proceed, Report{}
+}
+
+func seconds(d time.Duration) string { return fmt.Sprintf("%gs", d.Seconds()) }

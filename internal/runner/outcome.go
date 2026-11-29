@@ -1,0 +1,95 @@
+package runner
+
+import (
+	"github.com/matchory/reboot-orchestrator/internal/config"
+	"github.com/matchory/reboot-orchestrator/internal/metrics"
+	"github.com/matchory/reboot-orchestrator/internal/state"
+)
+
+type Outcome string
+
+const (
+	Rebooting    Outcome = "rebooting"
+	NotRequired  Outcome = "not_required"
+	Paused       Outcome = "paused"
+	Blocked      Outcome = "blocked"
+	WindowClosed Outcome = "window_closed"
+	Announced    Outcome = "announced"
+	Failed       Outcome = "failed"
+)
+
+type Report struct {
+	Outcome Outcome
+	Reason  string
+}
+
+type stepResult int
+
+const (
+	proceed stepResult = iota
+	tempFail
+	stop
+)
+
+const metricsFile = "reboot-orchestrator-run.prom"
+
+// updateCounter applies the run's outcome to the unsuccessful-runs streak.
+// knownNotRequired is false when the run ended before the sentinel answered:
+// a config or sentinel failure then counts, so it cannot go unnoticed.
+func updateCounter(st *state.Store, rep Report, knownNotRequired bool) error {
+	switch rep.Outcome {
+	case Rebooting, NotRequired, Paused:
+		return st.SetConsecutiveUnsuccessful(0)
+	case Blocked, Failed:
+		if knownNotRequired {
+			return nil
+		}
+		n, err := st.ConsecutiveUnsuccessful()
+		if err != nil {
+			// A corrupt counter restarts the streak rather than hiding it.
+			n = 0
+		}
+		return st.SetConsecutiveUnsuccessful(n + 1)
+	}
+	return nil
+}
+
+func (r *Runner) writeMetrics(cfg config.Config, st *state.Store, rep Report) {
+	gauge := func(name, help string, v float64) metrics.Family {
+		return metrics.Family{Name: name, Help: help, Samples: []metrics.Sample{{Name: name, Value: v}}}
+	}
+	fams := []metrics.Family{
+		gauge("reboot_orchestrator_last_run_timestamp_seconds", "Last run", float64(r.Clock.Now().Unix())),
+		{
+			Name: "reboot_orchestrator_last_outcome",
+			Help: "Outcome of the last run: rebooting, not_required, paused, blocked, window_closed, announced, failed",
+			Samples: []metrics.Sample{{
+				Name:   "reboot_orchestrator_last_outcome",
+				Labels: [][2]string{{"outcome", string(rep.Outcome)}, {"reason", rep.Reason}},
+				Value:  1,
+			}},
+		},
+	}
+	if n, err := st.ConsecutiveUnsuccessful(); err != nil {
+		r.log().Error("reading unsuccessful runs counter", "err", err)
+	} else {
+		fams = append(fams, gauge("reboot_orchestrator_consecutive_unsuccessful_runs", "Runs in a row that ended blocked or failed with a reboot required", float64(n)))
+	}
+	if v, err := st.Announced(); err != nil {
+		r.log().Error("reading announce time", "err", err)
+	} else {
+		fams = append(fams, gauge("reboot_orchestrator_announced_timestamp_seconds", "Last announce", float64(v)))
+	}
+	if v, err := st.LastReboot(); err != nil {
+		r.log().Error("reading last reboot time", "err", err)
+	} else {
+		fams = append(fams, gauge("reboot_orchestrator_last_reboot_timestamp_seconds", "Last reboot started", float64(v)))
+	}
+	dir := ""
+	if cfg.TextfileDirectory != "" {
+		dir = r.Paths.Abs(cfg.TextfileDirectory)
+	}
+	if err := metrics.WriteTextfile(dir, metricsFile, fams); err != nil {
+		r.log().Error("writing metrics", "err", err)
+	}
+}
