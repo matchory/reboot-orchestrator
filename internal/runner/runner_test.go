@@ -9,11 +9,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/sysd/fake"
 )
@@ -322,18 +322,11 @@ func TestConcurrentRunBlocked(t *testing.T) {
 	if err := os.WriteFile(metricsPath, []byte("previous\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	lockPath := e.p.Abs(e.p.RunDir() + "/run.lock")
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
+	unlock, err := host.LockRun(e.p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
+	defer unlock()
 	want(t, e.run(Options{}), Blocked, "another run in progress")
 	if b, _ := os.ReadFile(metricsPath); string(b) != "previous\n" {
 		t.Fatalf("metrics changed: %q", b)
@@ -479,18 +472,11 @@ func TestNotRequiredUpdateFailureKeepsCounter(t *testing.T) {
 
 func TestDryRunLockHeldPrints(t *testing.T) {
 	e := newEnv(t)
-	lockPath := e.p.Abs(e.p.RunDir() + "/run.lock")
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
+	unlock, err := host.LockRun(e.p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
+	defer unlock()
 	e.run(Options{DryRun: true})
 	if got := e.out.String(); got != "would not reboot: blocked: another run in progress\n" {
 		t.Fatalf("output %q", got)

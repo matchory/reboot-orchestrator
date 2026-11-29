@@ -240,7 +240,12 @@ func TestTransientJobCanceled(t *testing.T) {
 	unit(t, "slow.service", "[Unit]\nBefore="+name+"\n[Service]\nType=oneshot\nExecStart=/bin/sleep 3\n")
 	sh(t, "systemctl start --no-block slow.service")
 	go func() {
-		time.Sleep(time.Second)
+		for range 200 {
+			if out, _ := exec.Command("systemctl", "list-jobs", "--no-legend", name).Output(); strings.Contains(string(out), name) {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
 		exec.Command("systemctl", "stop", name).Run()
 	}()
 	res, err := newSys(t).RunTransient(context.Background(), sysd.ExecSpec{Unit: name, Argv: []string{"/bin/true"}, Timeout: 30 * time.Second})

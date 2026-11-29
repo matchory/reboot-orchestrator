@@ -20,6 +20,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/sysd/fake"
+	"github.com/matchory/reboot-orchestrator/internal/testutil"
 )
 
 const textfileDir = "/var/lib/node_exporter/textfile"
@@ -59,13 +60,7 @@ func newTenv(t *testing.T) *tenv {
 
 func (e *tenv) write(logical, content string) {
 	e.t.Helper()
-	p := e.env.Paths.Abs(logical)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		e.t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		e.t.Fatal(err)
-	}
+	testutil.WriteFile(e.t, e.env.Paths.Abs(logical), content)
 }
 
 func (e *tenv) store() *state.Store {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
+	"github.com/matchory/reboot-orchestrator/internal/testutil"
 )
 
 func runExit(code int, err error) func(context.Context, []string) (int, error) {
@@ -17,14 +18,14 @@ func runExit(code int, err error) func(context.Context, []string) (int, error) {
 
 func TestSentinelPath(t *testing.T) {
 	root := t.TempDir()
-	must(t, os.MkdirAll(filepath.Join(root, "var/run"), 0o755))
+	testutil.Must(t, os.MkdirAll(filepath.Join(root, "var/run"), 0o755))
 	p := paths.Paths{Root: root}
 
 	res, err := Check(context.Background(), p, []string{"/var/run/reboot-required"}, nil, nil)
 	if err != nil || res {
 		t.Fatalf("absent: %v, %v", res, err)
 	}
-	must(t, os.WriteFile(filepath.Join(root, "var/run/reboot-required"), nil, 0o644))
+	testutil.Must(t, os.WriteFile(filepath.Join(root, "var/run/reboot-required"), nil, 0o644))
 	res, err = Check(context.Background(), p, []string{"/nope", "/var/run/reboot-required"}, nil, nil)
 	if err != nil || !res {
 		t.Fatalf("present: %v, %v", res, err)
@@ -33,18 +34,11 @@ func TestSentinelPath(t *testing.T) {
 
 func TestSentinelStatErrorFailsClosed(t *testing.T) {
 	root := t.TempDir()
-	must(t, os.WriteFile(filepath.Join(root, "file"), nil, 0o644))
+	testutil.Must(t, os.WriteFile(filepath.Join(root, "file"), nil, 0o644))
 	// "file" is not a directory: stat gives ENOTDIR, not ErrNotExist.
 	_, err := Check(context.Background(), paths.Paths{Root: root}, []string{"/file/x"}, nil, nil)
 	if err == nil {
 		t.Fatal("no error")
-	}
-}
-
-func must(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -80,12 +74,12 @@ func TestSentinelNothingConfigured(t *testing.T) {
 
 func TestUpdateSinceKeepsFirstSighting(t *testing.T) {
 	s := &state.Store{Dir: t.TempDir()}
-	must(t, UpdateSince(s, true, 100))
-	must(t, UpdateSince(s, true, 200))
+	testutil.Must(t, UpdateSince(s, true, 100))
+	testutil.Must(t, UpdateSince(s, true, 200))
 	if v, _ := s.RequiredSince(); v != 100 {
 		t.Fatalf("since = %d", v)
 	}
-	must(t, UpdateSince(s, false, 300))
+	testutil.Must(t, UpdateSince(s, false, 300))
 	if v, _ := s.RequiredSince(); v != 0 {
 		t.Fatalf("since = %d", v)
 	}

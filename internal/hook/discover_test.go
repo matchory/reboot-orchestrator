@@ -2,7 +2,6 @@ package hook
 
 import (
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"testing/fstest"
 
 	"github.com/matchory/reboot-orchestrator/internal/paths"
+	"github.com/matchory/reboot-orchestrator/internal/testutil"
 )
 
 const good = "[Hook]\nPhase=health\nExecStart=/bin/a\n"
@@ -122,16 +122,7 @@ func TestDiscoverPublic(t *testing.T) {
 
 func TestDiscoverPublicWithRoot(t *testing.T) {
 	root := t.TempDir()
-	write := func(rel, body string) {
-		t.Helper()
-		p := filepath.Join(root, rel)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	write := func(rel, body string) { testutil.WriteFile(t, filepath.Join(root, rel), body) }
 	write("etc/reboot-orchestrator/hooks/a.hook", good+"ConditionPathExists=/etc/present\n")
 	write("etc/reboot-orchestrator/hooks/b.hook", good+"ConditionPathExists=/etc/absent\n")
 	write("etc/present", "")

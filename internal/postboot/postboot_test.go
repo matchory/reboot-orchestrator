@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -23,6 +22,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/sysd/fake"
+	"github.com/matchory/reboot-orchestrator/internal/testutil"
 )
 
 const (
@@ -81,13 +81,7 @@ func newEnv(t *testing.T) *env {
 
 func (e *env) write(logical, content string) {
 	e.t.Helper()
-	path := e.p.Abs(logical)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		e.t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		e.t.Fatal(err)
-	}
+	testutil.WriteFile(e.t, e.p.Abs(logical), content)
 }
 
 func (e *env) config(extra string) { e.write(e.p.ConfigFile(), baseConfig+extra) }
@@ -685,18 +679,11 @@ func TestHealthWaitsOutRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.fleet = &fakeFleet{}
-	dir := e.p.Abs(e.p.RunDir())
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "run.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	unlock, err := host.LockRun(e.p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
+	defer unlock()
 	wantErr(t, e.healthCheck(), "run in progress")
 	if _, ok := e.metric("reboot_orchestrator_health_check_success"); ok {
 		t.Fatal("metrics written")

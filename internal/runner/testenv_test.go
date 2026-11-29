@@ -15,6 +15,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/sysd/fake"
+	"github.com/matchory/reboot-orchestrator/internal/testutil"
 )
 
 const (
@@ -66,13 +67,7 @@ func newEnv(t *testing.T) *env {
 
 func (e *env) write(logical, content string) {
 	e.t.Helper()
-	path := e.p.Abs(logical)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		e.t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		e.t.Fatal(err)
-	}
+	testutil.WriteFile(e.t, e.p.Abs(logical), content)
 }
 
 func (e *env) config(body string) { e.write(e.p.ConfigFile(), body) }

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/matchory/reboot-orchestrator/internal/paths"
+	"github.com/matchory/reboot-orchestrator/internal/testutil"
 )
 
 func TestLockRun(t *testing.T) {
@@ -33,12 +34,7 @@ func TestCurrentBootID(t *testing.T) {
 		t.Error("missing file: want error")
 	}
 	file := filepath.Join(root, "proc/sys/kernel/random/boot_id")
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte("  \n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, file, "  \n")
 	if _, err := CurrentBootID(p); err == nil {
 		t.Error("empty file: want error")
 	}
