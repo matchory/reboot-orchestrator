@@ -175,7 +175,7 @@ func (p *PostBoot) runHealth(ctx context.Context, x hookexec.Exec, cfg config.Co
 // their phase judges. Our installed units, such as the restore service, count.
 func ownTransient(unit string) bool {
 	switch unit {
-	case "reboot-orchestrator-sentinel.service", "reboot-orchestrator-stop-batch.service":
+	case "reboot-orchestrator-sentinel.service", "reboot-orchestrator-sentinel-metrics.service", "reboot-orchestrator-stop-batch.service":
 		return true
 	}
 	for _, ph := range []hook.Phase{hook.Precondition, hook.Drain, hook.Health} {

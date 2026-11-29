@@ -1,6 +1,12 @@
 package runner
 
 import (
+	"bufio"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/metrics"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -31,7 +37,8 @@ const (
 	stop
 )
 
-const metricsFile = "reboot-orchestrator-run.prom"
+// RunMetricsFile is the textfile `run` writes; ParseLastOutcome reads it back.
+const RunMetricsFile = "reboot-orchestrator-run.prom"
 
 // updateCounter applies the run's outcome to the unsuccessful-runs streak.
 // A blocked or failed run counts unless the sentinel said "not required" in
@@ -90,7 +97,31 @@ func (r *Runner) writeMetrics(cfg config.Config, st *state.Store, rep Report) {
 	if cfg.TextfileDirectory != "" {
 		dir = r.Paths.Abs(cfg.TextfileDirectory)
 	}
-	if err := metrics.WriteTextfile(dir, metricsFile, fams); err != nil {
+	if err := metrics.WriteTextfile(dir, RunMetricsFile, fams); err != nil {
 		r.log().Error("writing metrics", "err", err)
 	}
+}
+
+var (
+	lastOutcomeRE = regexp.MustCompile(`^reboot_orchestrator_last_outcome\{outcome="((?:[^"\\]|\\.)*)",reason="((?:[^"\\]|\\.)*)"\} `)
+	lastRunRE     = regexp.MustCompile(`^reboot_orchestrator_last_run_timestamp_seconds (\S+)`)
+	unescaper     = strings.NewReplacer(`\\`, `\`, `\"`, `"`, `\n`, "\n")
+)
+
+// ParseLastOutcome reads the last run's outcome, reason and time back from
+// the RunMetricsFile that writeMetrics produced; ok is false when it holds none.
+func ParseLastOutcome(r io.Reader) (outcome, reason string, ts int64, ok bool, err error) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		l := sc.Text()
+		if m := lastOutcomeRE.FindStringSubmatch(l); m != nil {
+			outcome, reason, ok = unescaper.Replace(m[1]), unescaper.Replace(m[2]), true
+		} else if m := lastRunRE.FindStringSubmatch(l); m != nil {
+			if f, perr := strconv.ParseFloat(m[1], 64); perr == nil {
+				ts = int64(f)
+			}
+		}
+	}
+	return outcome, reason, ts, ok, sc.Err()
 }

@@ -78,13 +78,11 @@ func requireHooks(cfg config.Config, hooks map[hook.Phase][]hook.Hook) error {
 	return nil
 }
 
-func (r *Runner) sentinelRun(cfg config.Config) func(context.Context, []string) (int, error) {
+// SentinelRun returns the function that runs the sentinel command as a
+// transient unit named unit, for sentinel.Check.
+func SentinelRun(sys sysd.Systemd, cfg config.Config, unit string) func(context.Context, []string) (int, error) {
 	return func(ctx context.Context, argv []string) (int, error) {
-		res, err := r.Sys.RunTransient(ctx, sysd.ExecSpec{
-			Unit:    "reboot-orchestrator-sentinel.service",
-			Argv:    argv,
-			Timeout: cfg.Timeouts.Precondition,
-		})
+		res, err := sys.RunTransient(ctx, sysd.ExecSpec{Unit: unit, Argv: argv, Timeout: cfg.Timeouts.Precondition})
 		if err != nil {
 			return 0, err
 		}

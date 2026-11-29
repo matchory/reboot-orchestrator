@@ -101,7 +101,7 @@ func (e *cliEnv) postBoot(ctx context.Context, withFleet bool) (*postboot.PostBo
 }
 
 func cmdRestore(ctx context.Context, env *cliEnv, args []string) int {
-	if _, code := parseFlags(env, "restore", args, func(*flag.FlagSet) {}); code >= 0 {
+	if code := parseNoArgs(env, "restore", args); code >= 0 {
 		return code
 	}
 	pb, err := env.postBoot(ctx, false)
@@ -115,7 +115,7 @@ func cmdRestore(ctx context.Context, env *cliEnv, args []string) int {
 }
 
 func cmdHealthCheck(ctx context.Context, env *cliEnv, args []string) int {
-	if _, code := parseFlags(env, "health-check", args, func(*flag.FlagSet) {}); code >= 0 {
+	if code := parseNoArgs(env, "health-check", args); code >= 0 {
 		return code
 	}
 	pb, err := env.postBoot(ctx, true)
@@ -147,7 +147,7 @@ func cmdPause(ctx context.Context, env *cliEnv, args []string) int {
 }
 
 func cmdUnpause(ctx context.Context, env *cliEnv, args []string) int {
-	if _, code := parseFlags(env, "unpause", args, func(*flag.FlagSet) {}); code >= 0 {
+	if code := parseNoArgs(env, "unpause", args); code >= 0 {
 		return code
 	}
 	if err := env.store().Unpause(); err != nil {
@@ -157,7 +157,7 @@ func cmdUnpause(ctx context.Context, env *cliEnv, args []string) int {
 }
 
 func cmdReleaseLock(ctx context.Context, env *cliEnv, args []string) int {
-	if _, code := parseFlags(env, "release-lock", args, func(*flag.FlagSet) {}); code >= 0 {
+	if code := parseNoArgs(env, "release-lock", args); code >= 0 {
 		return code
 	}
 	cfg, err := config.Load(env.Paths)

@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -335,6 +338,15 @@ func TestMetrics(t *testing.T) {
 			t.Errorf("sentinel command ran: %s", c)
 		}
 	}
+	e.write(e.env.Paths.ConfigFile(), "[Reboot]\nMaintenanceWindow=01:00 3h\n[RebootSentinel]\nPath=/run/none\nCommand=/bin/check\n[Metrics]\nTextfileDirectory="+textfileDir+"\n")
+	e.sys.Update(func(f *fake.Systemd) { f.Calls = nil })
+	if code := e.do("metrics"); code != 0 {
+		t.Fatalf("exit %d: %s", code, e.stderr.String())
+	}
+	if c := e.sys.CallLog(); !slices.Contains(c, "run reboot-orchestrator-sentinel-metrics.service /bin/check") {
+		t.Errorf("calls %q", c)
+	}
+	e.write(e.env.Paths.ConfigFile(), "[Reboot]\nMaintenanceWindow=01:00 3h\n[Metrics]\nTextfileDirectory="+textfileDir+"\n")
 	if err := os.Remove(e.env.Paths.Abs("/run/reboot-required")); err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +373,7 @@ func TestReleaseLockWithoutURL(t *testing.T) {
 	if code := e.do("release-lock"); code != 1 || !strings.Contains(e.stderr.String(), "remains") {
 		t.Errorf("exit %d, stderr %q", code, e.stderr.String())
 	}
-	if _, ok, _ := func() (int64, bool, error) { return e.store().LockHeld() }(); !ok {
+	if _, ok, _ := e.store().LockHeld(); !ok {
 		t.Error("record cleared")
 	}
 }
@@ -394,4 +406,145 @@ func hasOKLine(out string) bool {
 		}
 	}
 	return false
+}
+
+func TestGeneratorFailureReachesStderrOnce(t *testing.T) {
+	e := newTenv(t)
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code := dispatch(context.Background(), e.env, []string{"/x/reboot-orchestrator-generator", file})
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if n := strings.Count(e.stderr.String(), "reboot-orchestrator-generator:"); n != 1 {
+		t.Errorf("stderr has the error %d times: %q", n, e.stderr.String())
+	}
+}
+
+func fleetServer(t *testing.T, status int) (*httptest.Server, *[]string) {
+	t.Helper()
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits = append(hits, r.URL.Path)
+		w.WriteHeader(status)
+		if status != 200 {
+			w.Write([]byte(`{"kind":"boom","value":"nope"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &hits
+}
+
+func TestReleaseLockWithServer(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   int
+		held   bool
+	}{{"success", 200, 0, false}, {"server error", 500, 1, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTenv(t)
+			srv, hits := fleetServer(t, tc.status)
+			e.write("/etc/machine-id", "0123456789abcdef0123456789abcdef\n")
+			e.write(e.env.Paths.ConfigFile(), "[FleetLock]\nURL="+srv.URL+"\nGroup=g\n")
+			if err := e.store().SetLockHeld(5); err != nil {
+				t.Fatal(err)
+			}
+			if code := e.do("release-lock"); code != tc.code {
+				t.Errorf("exit %d, stderr %q", code, e.stderr.String())
+			}
+			if len(*hits) != 1 || !strings.HasSuffix((*hits)[0], "/v1/steady-state") {
+				t.Errorf("requests %q", *hits)
+			}
+			if _, held, _ := e.store().LockHeld(); held != tc.held {
+				t.Errorf("record held=%v", held)
+			}
+		})
+	}
+}
+
+func TestMetricsSentinelErrorStillWritesGauges(t *testing.T) {
+	e := newTenv(t)
+	e.write(e.env.Paths.ConfigFile(), "[Reboot]\nMaintenanceWindow=01:00 3h\n[RebootSentinel]\nPath=/run/none\nCommand=/bin/check\n[Metrics]\nTextfileDirectory="+textfileDir+"\n")
+	e.sys.OnRun = func(sysd.ExecSpec) (sysd.ExecResult, error) { return sysd.ExecResult{ExitCode: 7}, nil }
+	if code := e.do("metrics"); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	b, err := os.ReadFile(e.env.Paths.Abs(textfileDir + "/reboot-orchestrator-status.prom"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(b)
+	if !strings.Contains(got, "reboot_orchestrator_enabled 1\n") || !strings.Contains(got, "reboot_orchestrator_paused 0\n") || strings.Contains(got, "reboot_required") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+func TestStrayArgsRejected(t *testing.T) {
+	e := newTenv(t)
+	for _, c := range []string{"restore", "health-check", "unpause", "status", "metrics", "release-lock"} {
+		if code := e.do(c, "extra"); code != 2 {
+			t.Errorf("%s extra: exit %d", c, code)
+		}
+	}
+}
+
+func TestCatNewlineBetweenSources(t *testing.T) {
+	e := newTenv(t)
+	e.write("/etc/reboot-orchestrator/hooks/db.hook", "[Hook]\nPhase=precondition\nExecStart=/bin/true")
+	e.write("/etc/reboot-orchestrator/hooks/db.hook.d/10-extra.conf", "[Hook]\nTimeoutSec=5")
+	if code := e.do("cat", "db.hook"); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	want := "# /etc/reboot-orchestrator/hooks/db.hook\n[Hook]\nPhase=precondition\nExecStart=/bin/true\n\n" +
+		"# /etc/reboot-orchestrator/hooks/db.hook.d/10-extra.conf\n[Hook]\nTimeoutSec=5\n"
+	if got := e.stdout.String(); got != want {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestJournalSummary(t *testing.T) {
+	e := newTenv(t)
+	e.write("/run/reboot-required", "")
+	e.write(e.env.Paths.ConfigFile(), "[Reboot]\nRequireHooks=drain\n")
+	var msg string
+	var vars map[string]string
+	e.env.JournalSend = func(m string, v map[string]string, failed bool) error { msg, vars = m, v; return nil }
+	e.vars["JOURNAL_STREAM"] = "8:1234"
+	if code := e.do("run"); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if vars["REBOOT_ORCHESTRATOR_OUTCOME"] != "blocked" || !strings.Contains(vars["REBOOT_ORCHESTRATOR_REASON"], "RequireHooks=drain") || msg == "" {
+		t.Errorf("msg %q vars %v", msg, vars)
+	}
+	if strings.Contains(e.stderr.String(), "REBOOT_ORCHESTRATOR_OUTCOME") {
+		t.Errorf("also logged as text: %s", e.stderr.String())
+	}
+	delete(e.vars, "JOURNAL_STREAM")
+	msg = ""
+	e.do("run")
+	if msg != "" || !strings.Contains(e.stderr.String(), "REBOOT_ORCHESTRATOR_OUTCOME=blocked") {
+		t.Errorf("without JOURNAL_STREAM: msg %q stderr %s", msg, e.stderr.String())
+	}
+}
+
+func TestVerifyBadConfPathReported(t *testing.T) {
+	e := newTenv(t)
+	bad := filepath.Join(t.TempDir(), "20-bad.conf")
+	if err := os.WriteFile(bad, []byte("[Reboot]\nBogus=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.do("verify", bad); code != 1 || !strings.Contains(e.stdout.String(), bad+":2") || strings.Contains(e.stdout.String(), "/etc/reboot-orchestrator") {
+		t.Errorf("exit %d, out %q", code, e.stdout.String())
+	}
+}
+
+func TestVerifySystemdUnavailable(t *testing.T) {
+	e := newTenv(t)
+	e.env.NewSystemd = func(context.Context) (sysd.Systemd, error) { return nil, errors.New("no bus") }
+	if code := e.do("verify"); code != 1 || !strings.Contains(e.stdout.String(), "no bus") || hasOKLine(e.stdout.String()) {
+		t.Errorf("exit %d, out %q", code, e.stdout.String())
+	}
 }

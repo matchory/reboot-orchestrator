@@ -16,7 +16,7 @@ import (
 // The empty OnCalendar= resets any trigger the base timer carries.
 const fallback = "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\n"
 
-// Generate writes the timer drop-in into normalDir. Invalid configuration
+// Generate writes the timer drop-in into normalDir; the caller reports a write error. Invalid configuration
 // yields a fallback drop-in and no error: a generator must never fail boot.
 func Generate(p paths.Paths, normalDir string) error {
 	content, err := render(p)
@@ -25,11 +25,7 @@ func Generate(p paths.Paths, normalDir string) error {
 		content = fallback
 	}
 	dir := filepath.Join(normalDir, "reboot-orchestrator.timer.d")
-	if err := writeAtomic(dir, "50-maintenance-window.conf", content); err != nil {
-		fmt.Fprintln(os.Stderr, "reboot-orchestrator-generator:", err)
-		return err
-	}
-	return nil
+	return writeAtomic(dir, "50-maintenance-window.conf", content)
 }
 
 func render(p paths.Paths) (string, error) {

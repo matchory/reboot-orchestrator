@@ -10,27 +10,25 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
-	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 	"github.com/matchory/reboot-orchestrator/internal/metrics"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/sentinel"
-	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/unitfile"
 	"github.com/matchory/reboot-orchestrator/internal/window"
 )
 
+const statusMetricsFile = "reboot-orchestrator-status.prom"
+
 func stamp(unix int64) string { return time.Unix(unix, 0).UTC().Format(time.RFC3339) }
 
 func cmdStatus(ctx context.Context, env *cliEnv, args []string) int {
-	if _, code := parseFlags(env, "status", args, noFlags); code >= 0 {
+	if code := parseNoArgs(env, "status", args); code >= 0 {
 		return code
 	}
 	out := env.Stdout
@@ -94,8 +92,6 @@ func cmdStatus(ctx context.Context, env *cliEnv, args []string) int {
 	return 0
 }
 
-func noFlags(*flag.FlagSet) {}
-
 func parseWindows(cfg config.Config) ([]window.Spec, error) {
 	specs := make([]window.Spec, 0, len(cfg.MaintenanceWindows))
 	for _, w := range cfg.MaintenanceWindows {
@@ -122,24 +118,11 @@ func windowLine(cfg config.Config, cfgErr error, now time.Time) string {
 	if occ, ok := window.Current(specs, cfg.TimeZone, now); ok {
 		return "open until " + occ.End.UTC().Format(time.RFC3339)
 	}
-	// Windows have minute resolution and repeat at least weekly.
-	t := now.Truncate(time.Minute)
-	for range 8 * 24 * 60 {
-		t = t.Add(time.Minute)
-		if occ, ok := window.Current(specs, cfg.TimeZone, t); ok {
-			return "next starts " + occ.Start.UTC().Format(time.RFC3339)
-		}
+	if occ, ok := window.Next(specs, cfg.TimeZone, now); ok {
+		return "next starts " + occ.Start.UTC().Format(time.RFC3339)
 	}
-	return "none within 8 days"
+	return "none"
 }
-
-var (
-	lastOutcomeRE     = regexp.MustCompile(`^reboot_orchestrator_last_outcome\{outcome="((?:[^"\\]|\\.)*)",reason="((?:[^"\\]|\\.)*)"\} `)
-	lastRunRE         = regexp.MustCompile(`^reboot_orchestrator_last_run_timestamp_seconds (\d+)`)
-	labelUnescaper    = strings.NewReplacer(`\\`, `\`, `\"`, `"`, `\n`, "\n")
-	runMetricsFile    = "reboot-orchestrator-run.prom"
-	statusMetricsFile = "reboot-orchestrator-status.prom"
-)
 
 // lastOutcome reads the last run's record back from the metrics file `run`
 // wrote; there is no other place it is kept.
@@ -147,31 +130,25 @@ func lastOutcome(env *cliEnv, cfg config.Config, cfgErr error) string {
 	if cfgErr != nil || cfg.TextfileDirectory == "" {
 		return "unknown (no metrics file)"
 	}
-	b, err := os.ReadFile(filepath.Join(env.Paths.Abs(cfg.TextfileDirectory), runMetricsFile))
+	f, err := os.Open(filepath.Join(env.Paths.Abs(cfg.TextfileDirectory), runner.RunMetricsFile))
 	if err != nil {
 		return "none recorded"
 	}
-	var outcome, reason, at string
-	for _, l := range strings.Split(string(b), "\n") {
-		if m := lastOutcomeRE.FindStringSubmatch(l); m != nil {
-			outcome, reason = labelUnescaper.Replace(m[1]), labelUnescaper.Replace(m[2])
-		} else if m := lastRunRE.FindStringSubmatch(l); m != nil {
-			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil {
-				at = stamp(n)
-			}
-		}
-	}
-	if outcome == "" {
+	defer f.Close()
+	outcome, reason, ts, ok, err := runner.ParseLastOutcome(f)
+	switch {
+	case err != nil:
+		return "unknown (" + err.Error() + ")"
+	case !ok:
 		return "none recorded"
-	}
-	if at == "" {
+	case ts == 0:
 		return fmt.Sprintf("%s (%s)", outcome, reason)
 	}
-	return fmt.Sprintf("%s (%s) at %s", outcome, reason, at)
+	return fmt.Sprintf("%s (%s) at %s", outcome, reason, stamp(ts))
 }
 
 func cmdVerify(ctx context.Context, env *cliEnv, args []string) int {
-	fs, code := parseFlags(env, "verify", args, noFlags)
+	fs, code := parseFlags(env, "verify", args, func(*flag.FlagSet) {})
 	if code >= 0 {
 		return code
 	}
@@ -272,7 +249,7 @@ func verifyFile(env *cliEnv, file string) error {
 }
 
 func cmdCat(ctx context.Context, env *cliEnv, args []string) int {
-	fs, code := parseFlags(env, "cat", args, noFlags)
+	fs, code := parseFlags(env, "cat", args, func(*flag.FlagSet) {})
 	if code >= 0 {
 		return code
 	}
@@ -298,12 +275,15 @@ func cmdCat(ctx context.Context, env *cliEnv, args []string) int {
 			return env.fail("%v", err)
 		}
 		env.Stdout.Write(b)
+		if len(b) > 0 && b[len(b)-1] != '\n' {
+			fmt.Fprintln(env.Stdout)
+		}
 	}
 	return 0
 }
 
 func cmdMetrics(ctx context.Context, env *cliEnv, args []string) int {
-	if _, code := parseFlags(env, "metrics", args, noFlags); code >= 0 {
+	if code := parseNoArgs(env, "metrics", args); code >= 0 {
 		return code
 	}
 	cfg, err := config.Load(env.Paths)
@@ -323,17 +303,6 @@ func cmdMetrics(ctx context.Context, env *cliEnv, args []string) int {
 	if err != nil {
 		return env.fail("reading pause state: %v", err)
 	}
-	res, err := sentinel.Check(ctx, env.Paths, cfg.SentinelPaths, cfg.SentinelCommand, sentinelRun(sys, cfg))
-	if err != nil {
-		return env.fail("reboot sentinel: %v", err)
-	}
-	if err := sentinel.UpdateSince(st, res, env.Clock.Now().Unix()); err != nil {
-		return env.fail("recording reboot required: %v", err)
-	}
-	since, err := st.RequiredSince()
-	if err != nil {
-		return env.fail("reading reboot required since: %v", err)
-	}
 	gauge := func(name, help string, v float64) metrics.Family {
 		return metrics.Family{Name: name, Help: help, Samples: []metrics.Sample{{Name: name, Value: v}}}
 	}
@@ -346,33 +315,36 @@ func cmdMetrics(ctx context.Context, env *cliEnv, args []string) int {
 	fams := []metrics.Family{
 		gauge("reboot_orchestrator_enabled", "Timer enabled and active", b2f(enabled)),
 		gauge("reboot_orchestrator_paused", "Paused by an operator", b2f(paused)),
+	}
+	write := func() error {
+		dir := ""
+		if cfg.TextfileDirectory != "" {
+			dir = env.Paths.Abs(cfg.TextfileDirectory)
+		}
+		return metrics.WriteTextfile(dir, statusMetricsFile, fams)
+	}
+	res, err := sentinel.Check(ctx, env.Paths, cfg.SentinelPaths, cfg.SentinelCommand, runner.SentinelRun(sys, cfg, "reboot-orchestrator-sentinel-metrics.service"))
+	if err != nil {
+		// The reboot_required gauges are left out rather than guessed, but
+		// enabled and paused still say something true.
+		if werr := write(); werr != nil {
+			fmt.Fprintf(env.Stderr, "reboot-orchestrator: writing metrics: %v\n", werr)
+		}
+		return env.fail("reboot sentinel: %v", err)
+	}
+	if err := sentinel.UpdateSince(st, res, env.Clock.Now().Unix()); err != nil {
+		return env.fail("recording reboot required: %v", err)
+	}
+	since, err := st.RequiredSince()
+	if err != nil {
+		return env.fail("reading reboot required since: %v", err)
+	}
+	fams = append(fams,
 		gauge("reboot_orchestrator_reboot_required", "The reboot sentinel says a reboot is required", b2f(res == sentinel.Required)),
 		gauge("reboot_orchestrator_reboot_required_since_timestamp_seconds", "First sighting of the required reboot, 0 when not required", float64(since)),
-	}
-	dir := ""
-	if cfg.TextfileDirectory != "" {
-		dir = env.Paths.Abs(cfg.TextfileDirectory)
-	}
-	if err := metrics.WriteTextfile(dir, statusMetricsFile, fams); err != nil {
+	)
+	if err := write(); err != nil {
 		return env.fail("writing metrics: %v", err)
 	}
 	return 0
-}
-
-// sentinelRun runs the sentinel command the way the runner does.
-func sentinelRun(sys sysd.Systemd, cfg config.Config) func(context.Context, []string) (int, error) {
-	return func(ctx context.Context, argv []string) (int, error) {
-		res, err := sys.RunTransient(ctx, sysd.ExecSpec{
-			Unit:    "reboot-orchestrator-sentinel.service",
-			Argv:    argv,
-			Timeout: cfg.Timeouts.Precondition,
-		})
-		if err != nil {
-			return 0, err
-		}
-		if res.TimedOut {
-			return 0, fmt.Errorf("killed after %s", hookexec.Seconds(cfg.Timeouts.Precondition))
-		}
-		return res.ExitCode, nil
-	}
 }

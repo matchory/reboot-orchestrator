@@ -157,3 +157,61 @@ func TestCurrentNilLocation(t *testing.T) {
 		t.Errorf("got %+v, %v", occ, ok)
 	}
 }
+
+func TestNext(t *testing.T) {
+	// 2026-11-29 is a Sunday.
+	t.Run("later today", func(t *testing.T) {
+		occ, ok := Next([]Spec{mustParse(t, "03:00 1h")}, time.UTC, utc(2026, 11, 29, 1, 0))
+		if !ok || !occ.Start.Equal(utc(2026, 11, 29, 3, 0)) || !occ.End.Equal(utc(2026, 11, 29, 4, 0)) {
+			t.Errorf("got %+v, %v", occ, ok)
+		}
+	})
+	t.Run("tomorrow when today's start has passed", func(t *testing.T) {
+		occ, ok := Next([]Spec{mustParse(t, "01:00 3h")}, time.UTC, utc(2026, 11, 29, 2, 0))
+		if !ok || !occ.Start.Equal(utc(2026, 11, 30, 1, 0)) {
+			t.Errorf("got %+v, %v", occ, ok)
+		}
+	})
+	t.Run("start exactly now is not next", func(t *testing.T) {
+		occ, ok := Next([]Spec{mustParse(t, "01:00 3h")}, time.UTC, utc(2026, 11, 29, 1, 0))
+		if !ok || !occ.Start.Equal(utc(2026, 11, 30, 1, 0)) {
+			t.Errorf("got %+v, %v", occ, ok)
+		}
+	})
+	t.Run("weekday", func(t *testing.T) {
+		occ, ok := Next([]Spec{mustParse(t, "Wed 23:00 4h")}, time.UTC, utc(2026, 11, 29, 12, 0))
+		if !ok || !occ.Start.Equal(utc(2026, 12, 2, 23, 0)) || !occ.End.Equal(utc(2026, 12, 3, 3, 0)) {
+			t.Errorf("got %+v, %v", occ, ok)
+		}
+	})
+	t.Run("same weekday next week", func(t *testing.T) {
+		occ, ok := Next([]Spec{mustParse(t, "Sun 01:00 1h")}, time.UTC, utc(2026, 11, 29, 2, 0))
+		if !ok || !occ.Start.Equal(utc(2026, 12, 6, 1, 0)) {
+			t.Errorf("got %+v, %v", occ, ok)
+		}
+	})
+	t.Run("earliest of several", func(t *testing.T) {
+		specs := []Spec{mustParse(t, "05:00 1h"), mustParse(t, "03:00 1h")}
+		occ, ok := Next(specs, time.UTC, utc(2026, 11, 29, 1, 0))
+		if !ok || occ.Spec.Raw != "03:00 1h" {
+			t.Errorf("got %+v, %v", occ, ok)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		if _, ok := Next(nil, time.UTC, utc(2026, 11, 29, 1, 0)); ok {
+			t.Error("want none")
+		}
+	})
+	t.Run("DST", func(t *testing.T) {
+		loc, err := time.LoadLocation("Europe/Berlin")
+		if err != nil {
+			t.Skip(err)
+		}
+		now := time.Date(2026, 3, 28, 12, 0, 0, 0, loc)
+		occ, ok := Next([]Spec{mustParse(t, "02:30 1h")}, loc, now)
+		want := time.Date(2026, 3, 29, 2, 30, 0, 0, loc)
+		if !ok || !occ.Start.Equal(want) || !occ.End.Equal(want.Add(time.Hour)) {
+			t.Errorf("got %+v, %v", occ, ok)
+		}
+	})
+}

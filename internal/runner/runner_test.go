@@ -307,7 +307,7 @@ func TestDryRunWouldNotReboot(t *testing.T) {
 
 func TestConcurrentRunBlocked(t *testing.T) {
 	e := newEnv(t)
-	metricsPath := filepath.Join(e.p.Abs(textfileDir), metricsFile)
+	metricsPath := filepath.Join(e.p.Abs(textfileDir), RunMetricsFile)
 	if err := os.WriteFile(metricsPath, []byte("previous\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

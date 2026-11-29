@@ -405,6 +405,7 @@ func TestHealthFailedServiceFails(t *testing.T) {
 			"reboot-orchestrator-drain-restore-x.service",
 			"reboot-orchestrator-health-start-x.service",
 			"reboot-orchestrator-sentinel.service",
+			"reboot-orchestrator-sentinel-metrics.service",
 			"reboot-orchestrator-stop-batch.service",
 		}
 		if err := e.healthCheck(); err != nil {

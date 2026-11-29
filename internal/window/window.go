@@ -137,6 +137,31 @@ func Current(specs []Spec, loc *time.Location, now time.Time) (Occurrence, bool)
 	return best, found
 }
 
+// Next returns the occurrence with the earliest start after now, looking at
+// most 8 days ahead; windows repeat at least weekly.
+func Next(specs []Spec, loc *time.Location, now time.Time) (Occurrence, bool) {
+	loc = orUTC(loc)
+	local := now.In(loc)
+	var best Occurrence
+	found := false
+	for ahead := 0; ahead <= 8; ahead++ {
+		day := local.AddDate(0, 0, ahead)
+		for _, sp := range specs {
+			if !sp.startsOn(day.Weekday()) {
+				continue
+			}
+			start := time.Date(day.Year(), day.Month(), day.Day(), sp.Hour, sp.Minute, 0, 0, loc)
+			if !start.After(now) {
+				continue
+			}
+			if !found || start.Before(best.Start) {
+				best, found = Occurrence{Start: start, End: start.Add(sp.Length), Spec: sp}, true
+			}
+		}
+	}
+	return best, found
+}
+
 // OnCalendar renders the window start as a systemd OnCalendar= expression.
 func OnCalendar(s Spec, loc *time.Location) string {
 	loc = orUTC(loc)

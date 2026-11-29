@@ -38,6 +38,9 @@ type cliEnv struct {
 	Getenv     func(string) string
 	Stdout     io.Writer
 	Stderr     io.Writer
+	// JournalSend writes a record through the journal's native protocol; nil
+	// when there is no journal to talk to.
+	JournalSend func(msg string, fields map[string]string, failed bool) error
 }
 
 const usage = `usage: reboot-orchestrator <command> [args]
@@ -66,6 +69,15 @@ func main() {
 		Stdout:     os.Stdout,
 		Stderr:     os.Stderr,
 	}
+	if journal.Enabled() {
+		env.JournalSend = func(msg string, fields map[string]string, failed bool) error {
+			pri := journal.PriInfo
+			if failed {
+				pri = journal.PriErr
+			}
+			return journal.Send(msg, pri, fields)
+		}
+	}
 	code := dispatch(ctx, env, os.Args)
 	stop()
 	os.Exit(code)
@@ -78,6 +90,7 @@ func dispatch(ctx context.Context, env *cliEnv, argv []string) int {
 			return 2
 		}
 		if err := generator.Generate(env.Paths, argv[1]); err != nil {
+			fmt.Fprintln(env.Stderr, "reboot-orchestrator-generator:", err)
 			return 1
 		}
 		return 0
@@ -129,18 +142,27 @@ func (e *cliEnv) logger() *slog.Logger {
 // the native protocol so the fields are indexed.
 func (e *cliEnv) summary(rep runner.Report) {
 	msg := fmt.Sprintf("run finished: %s: %s", rep.Outcome, rep.Reason)
-	if e.Getenv("JOURNAL_STREAM") != "" && journal.Enabled() {
-		pri := journal.PriInfo
-		if rep.Outcome == runner.Failed {
-			pri = journal.PriErr
-		}
-		err := journal.Send(msg, pri, map[string]string{
+	if e.Getenv("JOURNAL_STREAM") != "" && e.JournalSend != nil {
+		err := e.JournalSend(msg, map[string]string{
 			"REBOOT_ORCHESTRATOR_OUTCOME": string(rep.Outcome),
 			"REBOOT_ORCHESTRATOR_REASON":  strings.ReplaceAll(rep.Reason, "\x00", ""),
-		})
+		}, rep.Outcome == runner.Failed)
 		if err == nil {
 			return
 		}
 	}
 	e.logger().Info(msg, "REBOOT_ORCHESTRATOR_OUTCOME", string(rep.Outcome), "REBOOT_ORCHESTRATOR_REASON", rep.Reason)
+}
+
+// parseNoArgs is parseFlags for commands that take no flags or arguments.
+func parseNoArgs(env *cliEnv, name string, args []string) int {
+	fs, code := parseFlags(env, name, args, func(*flag.FlagSet) {})
+	if code >= 0 {
+		return code
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(env.Stderr, "reboot-orchestrator %s: unexpected argument %q\n", name, fs.Arg(0))
+		return 2
+	}
+	return -1
 }
