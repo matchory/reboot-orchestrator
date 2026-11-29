@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -63,7 +64,7 @@ func TestDiscoverConditionSkips(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.skip != (len(d.Skipped) == 1 && d.Skipped[0] == "a.hook" && len(d.Hooks) == 0) {
+		if c.skip != (len(d.Skipped) == 1 && d.Skipped[0].Name == "a.hook" && len(d.Hooks) == 0) {
 			t.Errorf("%s: %+v", c.cond, d)
 		}
 	}
@@ -77,7 +78,8 @@ func TestDiscoverAllConditionsMustHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Skipped) != 1 {
+	want := []Skip{{Name: "a.hook", Phase: Health, Condition: "ConditionPathExists=/etc/y"}}
+	if !slices.Equal(d.Skipped, want) {
 		t.Errorf("got %+v", d)
 	}
 }
@@ -137,7 +139,7 @@ func TestDiscoverPublicWithRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Hooks) != 1 || d.Hooks[0].Name != "a.hook" || len(d.Skipped) != 1 || d.Skipped[0] != "b.hook" {
+	if len(d.Hooks) != 1 || d.Hooks[0].Name != "a.hook" || len(d.Skipped) != 1 || d.Skipped[0].Name != "b.hook" {
 		t.Errorf("got %+v", d)
 	}
 }

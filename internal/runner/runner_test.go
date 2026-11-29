@@ -278,6 +278,7 @@ func TestDryRunChangesNothing(t *testing.T) {
 	e.hook("x.hook", preHook)
 	e.hook("d.hook", drainHook)
 	e.hook("s.hook", "[Hook]\nPhase=stop\nUnit=pg.service\n")
+	e.hook("y.hook", drainHook+"ConditionPathExists=!/run/reboot-required\n")
 	e.sys.Wants = map[string][]string{"reboot-orchestrator-precondition.target": {"db-ok.service"}}
 	e.sys.Units = map[string]sysd.UnitInfo{"db-ok.service": {Type: "oneshot", After: []string{"x.hook"}}}
 	r := e.run(Options{DryRun: true})
@@ -285,7 +286,7 @@ func TestDryRunChangesNothing(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 	wantOut := "precondition:\n  x.hook\n  db-ok.service (target)\n" +
-		"drain:\n  d.hook\n" +
+		"drain:\n  d.hook\n  skipped: y.hook (ConditionPathExists=!/run/reboot-required)\n" +
 		"stop:\n  s.hook\n" +
 		"health:\n" +
 		"would reboot\n"

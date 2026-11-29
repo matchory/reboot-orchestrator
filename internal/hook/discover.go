@@ -14,7 +14,14 @@ import (
 
 type Discovery struct {
 	Hooks   []Hook
-	Skipped []string // a condition was false
+	Skipped []Skip
+}
+
+// Skip is a hook left out because a condition was false.
+type Skip struct {
+	Name      string
+	Phase     Phase
+	Condition string // the first false one, as "Key=value"
 }
 
 var nameRE = regexp.MustCompile(`^[a-z0-9@._-]+\.hook$`)
@@ -45,12 +52,12 @@ func discoverFS(dirs []string, fsys fs.FS, ceilings map[Phase]time.Duration) (Di
 		if err != nil {
 			return Discovery{}, err
 		}
-		ok, err := conditionsHold(f, fsys)
+		failed, err := falseCondition(f, fsys)
 		if err != nil {
 			return Discovery{}, fmt.Errorf("%s: %w", n, err)
 		}
-		if !ok {
-			d.Skipped = append(d.Skipped, n)
+		if failed != "" {
+			d.Skipped = append(d.Skipped, Skip{Name: n, Phase: h.Phase, Condition: failed})
 			continue
 		}
 		d.Hooks = append(d.Hooks, h)
@@ -58,21 +65,22 @@ func discoverFS(dirs []string, fsys fs.FS, ceilings map[Phase]time.Duration) (Di
 	return d, nil
 }
 
-func conditionsHold(f *unitfile.File, fsys fs.FS) (bool, error) {
+// falseCondition returns the first condition that does not hold, or "".
+func falseCondition(f *unitfile.File, fsys fs.FS) (string, error) {
 	for _, c := range f.Values(section, "ConditionPathExists") {
 		neg := strings.HasPrefix(c, "!")
 		path := strings.TrimPrefix(c, "!")
 		if !strings.HasPrefix(path, "/") {
-			return false, fmt.Errorf("ConditionPathExists=%s: not an absolute path", c)
+			return "", fmt.Errorf("ConditionPathExists=%s: not an absolute path", c)
 		}
 		_, err := fs.Stat(fsys, strings.TrimPrefix(path, "/"))
 		exists := err == nil
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, fmt.Errorf("ConditionPathExists=%s: %w", c, err)
+			return "", fmt.Errorf("ConditionPathExists=%s: %w", c, err)
 		}
 		if exists == neg {
-			return false, nil
+			return "ConditionPathExists=" + c, nil
 		}
 	}
-	return true, nil
+	return "", nil
 }

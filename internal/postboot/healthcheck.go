@@ -126,7 +126,7 @@ func (p *PostBoot) attempt(ctx context.Context, cfg config.Config, st *state.Sto
 			return errors.New("failed units: " + strings.Join(failed, ", "))
 		}
 	}
-	hooks, err := runner.LoadHooks(ctx, p.Paths, p.Sys, cfg)
+	hooks, _, err := runner.LoadHooks(ctx, p.Paths, p.Sys, cfg)
 	if err != nil {
 		return fmt.Errorf("invalid hooks: %w", err)
 	}

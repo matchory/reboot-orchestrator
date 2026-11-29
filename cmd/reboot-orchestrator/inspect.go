@@ -188,7 +188,7 @@ func verifyAll(ctx context.Context, env *cliEnv) []error {
 		// Without systemd the target members cannot be listed; the files still can.
 		_, err = hook.Discover(env.Paths, hookCeilings(cfg))
 	} else {
-		_, err = runner.LoadHooks(ctx, env.Paths, sys, cfg)
+		_, _, err = runner.LoadHooks(ctx, env.Paths, sys, cfg)
 	}
 	if err != nil {
 		errs = append(errs, err)

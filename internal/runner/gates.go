@@ -18,21 +18,22 @@ import (
 var phases = []hook.Phase{hook.Precondition, hook.Drain, hook.Stop, hook.Health}
 
 // LoadHooks discovers the .hook files and target members of every phase and
-// orders each phase. Any invalid hook or unresolvable order is an error.
-func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.Config) (map[hook.Phase][]hook.Hook, error) {
+// orders each phase; skipped are the hooks whose conditions are false. Any
+// invalid hook or unresolvable order is an error.
+func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.Config) (byPhase map[hook.Phase][]hook.Hook, skipped []hook.Skip, err error) {
 	d, err := hook.Discover(p, map[hook.Phase]time.Duration{
 		hook.Precondition: cfg.Timeouts.Precondition,
 		hook.Drain:        cfg.Timeouts.Drain,
 		hook.Health:       cfg.Timeouts.Health,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	all := d.Hooks
 	for _, ph := range []hook.Phase{hook.Precondition, hook.Stop, hook.Health} {
 		th, err := TargetHooks(ctx, sys, ph)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		all = append(all, th...)
 	}
@@ -40,7 +41,7 @@ func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.
 	for _, h := range all {
 		known[h.Name] = true
 	}
-	byPhase := map[hook.Phase][]hook.Hook{}
+	byPhase = map[hook.Phase][]hook.Hook{}
 	for _, h := range all {
 		if h.FromTarget {
 			// A unit's own After=/Before= name systemd's units too; only
@@ -52,11 +53,11 @@ func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.
 	for _, ph := range phases {
 		ordered, err := hook.Order(byPhase[ph], known)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		byPhase[ph] = ordered
 	}
-	return byPhase, nil
+	return byPhase, d.Skipped, nil
 }
 
 func onlyKnown(names []string, known map[string]bool) []string {

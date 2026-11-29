@@ -172,12 +172,12 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 		return res, rep
 	}
 
-	hooks, err := LoadHooks(ctx, r.Paths, r.Sys, cfg)
+	hooks, skipped, err := LoadHooks(ctx, r.Paths, r.Sys, cfg)
 	if err != nil {
 		return stop, Report{Blocked, "invalid hooks: " + err.Error()}
 	}
 	if rn.o.DryRun && !rn.printed {
-		printHooks(rn.o.Out, hooks)
+		printHooks(rn.o.Out, hooks, skipped)
 		rn.printed = true
 	}
 	if err := requireHooks(cfg, hooks); err != nil {
@@ -205,7 +205,7 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 	return r.commit(ctx, rn, cfg, hooks[hook.Drain], hooks[hook.Stop])
 }
 
-func printHooks(w io.Writer, hooks map[hook.Phase][]hook.Hook) {
+func printHooks(w io.Writer, hooks map[hook.Phase][]hook.Hook, skipped []hook.Skip) {
 	for _, ph := range phases {
 		fmt.Fprintf(w, "%s:\n", ph)
 		for _, h := range hooks[ph] {
@@ -213,6 +213,11 @@ func printHooks(w io.Writer, hooks map[hook.Phase][]hook.Hook) {
 				fmt.Fprintf(w, "  %s (target)\n", h.Name)
 			} else {
 				fmt.Fprintf(w, "  %s\n", h.Name)
+			}
+		}
+		for _, s := range skipped {
+			if s.Phase == ph {
+				fmt.Fprintf(w, "  skipped: %s (%s)\n", s.Name, s.Condition)
 			}
 		}
 	}
