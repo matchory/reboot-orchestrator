@@ -421,7 +421,8 @@ target. The targets are never started; the runner reads their `Wants`.
 | `reboot-orchestrator-stop.target` | Its units join the stop batch | none |
 | `reboot-orchestrator-health.target` | The health check starts each unit; success = `Result=success` | `Type=oneshot` |
 
-The phase ceiling applies (the runner stops a unit that overruns). A unit
+The phase ceiling applies (the runner stops a unit that overruns). A
+member's own `Description=` is shown where a hook's would be. A unit
 can give a reason by writing `/run/reboot-orchestrator/reason/<unit>`.
 Precondition and health units that fail are reset (`ResetFailedUnit`) once
 read, so they don't trip failed-unit checks. Units share the phase's
@@ -459,7 +460,7 @@ row, host did not return healthy, paused for 24h, metrics stale.
 
 | Command | Does |
 |---|---|
-| `run [--dry-run] [--ignore-maintenance-window]` | §7.4. `--dry-run` runs steps 1–7, preconditions included, prints the resolved hooks per phase, the hooks a false condition skips (`skipped: x.hook (ConditionPathExists=…)`), and "would reboot" or the reason; changes nothing |
+| `run [--dry-run] [--ignore-maintenance-window]` | §7.4. `--dry-run` runs steps 1–7, preconditions included, prints the resolved hooks per phase with their `Description=` (`  x.hook — Drain this Elasticsearch node`; a target member's is the unit's own), the hooks a false condition skips (`skipped: x.hook (ConditionPathExists=…)`), and "would reboot" or the reason; changes nothing |
 | `restore` | Pending restores after boot; refuses (exit 1, "run in progress") while a run holds the run lock, not while a health check does (§7.4) |
 | `health-check` | §7.4 |
 | `status` | Timer state, paused, sentinel, window, pending restores, last outcome (from the state), fleet lock held |

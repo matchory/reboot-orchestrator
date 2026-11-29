@@ -45,7 +45,7 @@ Group=g
 		t.Fatal(err)
 	}
 	want := Hook{
-		Name: "es.hook", Phase: Drain,
+		Name: "es.hook", Phase: Drain, Description: "Drain es",
 		ExecStart:   []string{"runuser", "-u", "postgres", "--", "psql", "-Atqc", "select 1"},
 		ExecRestore: []string{"/bin/restore"},
 		Timeout:     10 * time.Minute,
@@ -77,7 +77,7 @@ func TestParseStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.Unit != "x.service" || h.Phase != Stop {
+	if h.Unit != "x.service" || h.Phase != Stop || h.Description != "d" {
 		t.Errorf("got %+v", h)
 	}
 }

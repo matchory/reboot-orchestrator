@@ -338,7 +338,7 @@ func TestStopBatchFailureReported(t *testing.T) {
 
 func TestTargetWantsAndOneshot(t *testing.T) {
 	unit(t, preTarget, "[Unit]\nRefuseManualStart=yes\n")
-	unit(t, "check.service", "[Unit]\nAfter=network.target\n[Service]\nType=oneshot\nExecStart=/bin/true\n[Install]\nWantedBy="+preTarget+"\n")
+	unit(t, "check.service", "[Unit]\nDescription=Check things\nAfter=network.target\n[Service]\nType=oneshot\nExecStart=/bin/true\n[Install]\nWantedBy="+preTarget+"\n")
 	sh(t, "systemctl enable check.service")
 	s := newSys(t)
 	wants, err := s.TargetWants(context.Background(), preTarget)
@@ -346,7 +346,7 @@ func TestTargetWantsAndOneshot(t *testing.T) {
 		t.Fatalf("wants %q, %v", wants, err)
 	}
 	u, err := s.Unit(context.Background(), "check.service")
-	if err != nil || u.Type != "oneshot" || u.Name != "check.service" || !slices.Contains(u.After, "network.target") {
+	if err != nil || u.Type != "oneshot" || u.Name != "check.service" || u.Description != "Check things" || !slices.Contains(u.After, "network.target") {
 		t.Fatalf("got %+v, %v", u, err)
 	}
 	if _, err := s.Unit(context.Background(), "no-such-unit.service"); err == nil {
@@ -428,9 +428,9 @@ func TestQueries(t *testing.T) {
 }
 
 func TestDryRunEndToEnd(t *testing.T) {
-	writeFile(t, filepath.Join(hookDir, "ok.hook"), "[Hook]\nPhase=precondition\nExecStart=/bin/true\n")
+	writeFile(t, filepath.Join(hookDir, "ok.hook"), "[Hook]\nDescription=Always fine\nPhase=precondition\nExecStart=/bin/true\n")
 	out := dryRun(t)
-	if !strings.Contains(out, "  ok.hook\n") || !strings.Contains(out, "would reboot\n") {
+	if !strings.Contains(out, "  ok.hook — Always fine\n") || !strings.Contains(out, "would reboot\n") {
 		t.Fatalf("output:\n%s", out)
 	}
 }

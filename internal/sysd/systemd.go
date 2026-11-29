@@ -34,6 +34,7 @@ type ExecResult struct {
 
 type UnitInfo struct {
 	Name            string
+	Description     string
 	Type            string
 	ActiveState     string
 	Result          string

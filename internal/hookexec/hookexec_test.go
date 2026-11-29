@@ -1,7 +1,10 @@
 package hookexec
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,5 +64,24 @@ func TestPrepareRefusesNoTimeout(t *testing.T) {
 	x := Exec{Paths: paths.Paths{Root: t.TempDir()}, Sys: &fake.Systemd{}}
 	if _, err := x.Prepare(hook.Hook{Name: "x.hook", Phase: hook.Precondition, ExecStart: []string{"/bin/true"}}, "start"); err == nil {
 		t.Fatal("no error")
+	}
+}
+
+func TestRunLogsHookStart(t *testing.T) {
+	var log bytes.Buffer
+	f := &fake.Systemd{Units: map[string]sysd.UnitInfo{"m.service": {Type: "oneshot"}}}
+	x := Exec{Paths: paths.Paths{Root: t.TempDir()}, Sys: f, Log: slog.New(slog.NewTextHandler(&log, nil))}
+	h := hook.Hook{Name: "m.service", Phase: hook.Precondition, Description: "Database is in sync", FromTarget: true, Timeout: time.Minute}
+	a, err := x.Prepare(h, "start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"hook=m.service", "phase=precondition", `description="Database is in sync"`} {
+		if !strings.Contains(log.String(), s) {
+			t.Fatalf("log %q lacks %s", log.String(), s)
+		}
 	}
 }

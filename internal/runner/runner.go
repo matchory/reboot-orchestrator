@@ -208,11 +208,14 @@ func printHooks(w io.Writer, hooks map[hook.Phase][]hook.Hook, skipped []hook.Sk
 	for _, ph := range hook.Phases {
 		fmt.Fprintf(w, "%s:\n", ph)
 		for _, h := range hooks[ph] {
+			line := "  " + h.Name
 			if h.FromTarget {
-				fmt.Fprintf(w, "  %s (target)\n", h.Name)
-			} else {
-				fmt.Fprintf(w, "  %s\n", h.Name)
+				line += " (target)"
 			}
+			if h.Description != "" {
+				line += " — " + h.Description
+			}
+			fmt.Fprintln(w, line)
 		}
 		for _, s := range skipped {
 			if s.Phase == ph {

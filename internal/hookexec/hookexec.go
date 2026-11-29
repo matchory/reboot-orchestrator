@@ -106,6 +106,7 @@ func (e Exec) Prepare(h hook.Hook, action string) (Action, error) {
 // unit, a target member as itself, stopped once it overruns the hook's
 // timeout. The error is for failures to talk to systemd.
 func (a Action) Run(ctx context.Context) (Result, error) {
+	logging.OrDiscard(a.e.Log).Info("running hook", "phase", a.h.Phase, "hook", a.h.Name, "description", a.h.Description)
 	if a.h.FromTarget {
 		return a.e.runMember(ctx, a.h, a.reasonFile)
 	}

@@ -208,7 +208,7 @@ func (s *systemd) Unit(ctx context.Context, name string) (sysd.UnitInfo, error) 
 	if ls := str(p["LoadState"]); ls != "loaded" {
 		return sysd.UnitInfo{}, fmt.Errorf("%s: load state %s", name, ls)
 	}
-	u := sysd.UnitInfo{Name: name, ActiveState: str(p["ActiveState"]), After: strs(p["After"]), Before: strs(p["Before"])}
+	u := sysd.UnitInfo{Name: name, Description: str(p["Description"]), ActiveState: str(p["ActiveState"]), After: strs(p["After"]), Before: strs(p["Before"])}
 	if !strings.HasSuffix(name, ".service") {
 		return u, nil
 	}
