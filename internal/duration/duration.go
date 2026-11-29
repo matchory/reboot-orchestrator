@@ -1,4 +1,4 @@
-package config
+package duration
 
 import (
 	"fmt"
@@ -16,9 +16,9 @@ var units = map[string]time.Duration{
 	"d": 24 * time.Hour, "day": 24 * time.Hour, "days": 24 * time.Hour,
 }
 
-// ParseDuration reads a systemd.time(7) time span: integers with optional
+// Parse reads a systemd.time(7) time span: integers with optional
 // units, concatenated; a bare number is seconds.
-func ParseDuration(s string) (time.Duration, error) {
+func Parse(s string) (time.Duration, error) {
 	orig := s
 	s = strings.TrimSpace(s)
 	if s == "" {

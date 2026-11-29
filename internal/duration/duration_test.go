@@ -1,11 +1,11 @@
-package config
+package duration
 
 import (
 	"testing"
 	"time"
 )
 
-func TestParseDuration(t *testing.T) {
+func TestParse(t *testing.T) {
 	for in, want := range map[string]time.Duration{
 		"40s":     40 * time.Second,
 		"5min":    5 * time.Minute,
@@ -16,14 +16,14 @@ func TestParseDuration(t *testing.T) {
 		"250ms":   250 * time.Millisecond,
 		"0":       0,
 	} {
-		got, err := ParseDuration(in)
+		got, err := Parse(in)
 		if err != nil || got != want {
-			t.Errorf("ParseDuration(%q) = %v, %v; want %v", in, got, err, want)
+			t.Errorf("Parse(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
 	for _, in := range []string{"x", "", "5parsecs", "-5s", "1.5h", "99999999999999d"} {
-		if _, err := ParseDuration(in); err == nil {
-			t.Errorf("ParseDuration(%q): want error", in)
+		if _, err := Parse(in); err == nil {
+			t.Errorf("Parse(%q): want error", in)
 		}
 	}
 }

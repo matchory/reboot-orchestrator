@@ -8,8 +8,10 @@ import (
 	_ "time/tzdata" // static binary on hosts without zoneinfo
 
 	"github.com/matchory/reboot-orchestrator/internal/cmdline"
+	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/unitfile"
+	"github.com/matchory/reboot-orchestrator/internal/window"
 )
 
 type Config struct {
@@ -31,9 +33,6 @@ type Config struct {
 	}
 	TextfileDirectory string
 }
-
-// validateWindow is replaced by window.Parse once that package exists.
-var validateWindow = func(string) error { return nil }
 
 var groupRe = regexp.MustCompile(`^[a-zA-Z0-9.-]+$`)
 
@@ -98,7 +97,7 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 			*dst = d0
 			return nil
 		}
-		d, err := ParseDuration(a.Value)
+		d, err := duration.Parse(a.Value)
 		if err != nil {
 			return err
 		}
@@ -110,7 +109,7 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 			*dst = nil
 			return nil
 		}
-		d, err := ParseDuration(a.Value)
+		d, err := duration.Parse(a.Value)
 		if err != nil {
 			return err
 		}
@@ -120,7 +119,7 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 	switch id {
 	case "Reboot.MaintenanceWindow":
 		if a.Value != "" {
-			if err := validateWindow(a.Value); err != nil {
+			if _, err := window.Parse(a.Value); err != nil {
 				return err
 			}
 		}

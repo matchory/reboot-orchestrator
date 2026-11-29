@@ -101,9 +101,6 @@ func TestLoadErrors(t *testing.T) {
 }
 
 func TestLoadWindowValidated(t *testing.T) {
-	old := validateWindow
-	defer func() { validateWindow = old }()
-	validateWindow = func(string) error { return os.ErrInvalid }
 	root := t.TempDir()
 	write(t, root, dropin+"10.conf", "[Reboot]\nMaintenanceWindow=garbage\n")
 	if _, err := Load(paths.Paths{Root: root}); err == nil {
