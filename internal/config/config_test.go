@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/paths"
+	"github.com/matchory/reboot-orchestrator/internal/unitfile"
 )
 
 func write(t *testing.T, root, name, content string) {
@@ -120,8 +121,52 @@ func TestLoadMaskedDropinContributesNothing(t *testing.T) {
 	}
 }
 
+func TestLoadSentinelCommand(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, dropin+"10.conf", "[RebootSentinel]\nCommand=/bin/sh -c 'test -f /x'\n")
+	c, err := Load(paths.Paths{Root: root})
+	if err != nil || !reflect.DeepEqual(c.SentinelCommand, []string{"/bin/sh", "-c", "test -f /x"}) {
+		t.Errorf("got %q, %v", c.SentinelCommand, err)
+	}
+	write(t, root, dropin+"10.conf", "[RebootSentinel]\nCommand=/bin/sh -c 'oops\n")
+	if _, err := Load(paths.Paths{Root: root}); err == nil || !strings.Contains(err.Error(), "10.conf:2") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestLoadEmptyResetsToDefault(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, dropin+"10.conf", "[Reboot]\nRetryIntervalSec=1s\nTimeZone=Europe/Berlin\n[FleetLock]\nGroup=x\n")
+	write(t, root, dropin+"20.conf", "[Reboot]\nRetryIntervalSec=\nTimeZone=\n[FleetLock]\nGroup=\n")
+	c, err := Load(paths.Paths{Root: root})
+	if err != nil || c.RetryInterval != 5*time.Minute || c.TimeZone != time.UTC || c.FleetLock.Group != "default" {
+		t.Errorf("got %+v, %v", c, err)
+	}
+}
+
+func TestLoadTimeZoneLocalRejected(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, dropin+"10.conf", "[Reboot]\nTimeZone=Local\n")
+	if _, err := Load(paths.Paths{Root: root}); err == nil {
+		t.Error("want error")
+	}
+}
+
+func TestLoadFailedParseKeepsValue(t *testing.T) {
+	var c Config
+	c.RetryInterval = time.Minute
+	err := c.apply(unitfileAssignment("Reboot", "RetryIntervalSec", "soon"), map[string]bool{})
+	if err == nil || c.RetryInterval != time.Minute {
+		t.Errorf("err=%v interval=%v", err, c.RetryInterval)
+	}
+}
+
 func TestCutoffDefault(t *testing.T) {
 	if got := Default().CutoffDuration(); got != 30*time.Minute+40*time.Second {
 		t.Errorf("got %v", got)
 	}
+}
+
+func unitfileAssignment(section, key, value string) unitfile.Assignment {
+	return unitfile.Assignment{Section: section, Key: key, Value: value}
 }

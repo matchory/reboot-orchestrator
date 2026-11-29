@@ -7,6 +7,7 @@ import (
 	"time"
 	_ "time/tzdata" // static binary on hosts without zoneinfo
 
+	"github.com/matchory/reboot-orchestrator/internal/cmdline"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/unitfile"
 )
@@ -63,9 +64,7 @@ func (c Config) CutoffDuration() time.Duration {
 // Load applies the base file and drop-ins over the defaults. A list key's
 // first assignment replaces its default; an empty assignment clears it.
 func Load(p paths.Paths) (Config, error) {
-	// The fs is rooted at p.Root, so the search dirs are the unprefixed ones.
-	logical := paths.Paths{}
-	f, err := unitfile.LoadDropins(logical.ConfigFile(), logical.ConfigDropinDirs(), p.FS())
+	f, err := unitfile.LoadDropins(p.ConfigFile(), p.ConfigDropinDirs(), p.FS())
 	if err != nil {
 		return Config{}, err
 	}
@@ -92,10 +91,19 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 		}
 		*dst = append(*dst, v)
 	}
-	dur := func(dst *time.Duration) error {
+	// An empty assignment resets a scalar to its default, as in systemd.
+	def := Default()
+	dur := func(dst *time.Duration, d0 time.Duration) error {
+		if a.Value == "" {
+			*dst = d0
+			return nil
+		}
 		d, err := ParseDuration(a.Value)
+		if err != nil {
+			return err
+		}
 		*dst = d
-		return err
+		return nil
 	}
 	optDur := func(dst **time.Duration) error {
 		if a.Value == "" {
@@ -103,8 +111,11 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 			return nil
 		}
 		d, err := ParseDuration(a.Value)
+		if err != nil {
+			return err
+		}
 		*dst = &d
-		return err
+		return nil
 	}
 	switch id {
 	case "Reboot.MaintenanceWindow":
@@ -115,6 +126,13 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 		}
 		list(&c.MaintenanceWindows, a.Value)
 	case "Reboot.TimeZone":
+		if a.Value == "" {
+			c.TimeZone = def.TimeZone
+			return nil
+		}
+		if a.Value == "Local" {
+			return fmt.Errorf("Local depends on the host; use an IANA name")
+		}
 		loc, err := time.LoadLocation(a.Value)
 		if err != nil {
 			return err
@@ -123,11 +141,11 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 	case "Reboot.RandomizedDelaySec":
 		return optDur(&c.RandomizedDelay)
 	case "Reboot.RetryIntervalSec":
-		return dur(&c.RetryInterval)
+		return dur(&c.RetryInterval, def.RetryInterval)
 	case "Reboot.CutoffSec":
 		return optDur(&c.Cutoff)
 	case "Reboot.PreRebootDelaySec":
-		return dur(&c.PreRebootDelay)
+		return dur(&c.PreRebootDelay, def.PreRebootDelay)
 	case "Reboot.RequireHooks":
 		var phases []string
 		for _, ph := range strings.Fields(a.Value) {
@@ -149,17 +167,27 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 	case "RebootSentinel.Path":
 		list(&c.SentinelPaths, a.Value)
 	case "RebootSentinel.Command":
-		c.SentinelCommand = strings.Fields(a.Value)
+		if a.Value == "" {
+			c.SentinelCommand = nil
+			return nil
+		}
+		words, err := cmdline.Split(a.Value)
+		if err != nil {
+			return err
+		}
+		c.SentinelCommand = words
 	case "Timeouts.PreconditionSec":
-		return dur(&c.Timeouts.Precondition)
+		return dur(&c.Timeouts.Precondition, def.Timeouts.Precondition)
 	case "Timeouts.DrainSec":
-		return dur(&c.Timeouts.Drain)
+		return dur(&c.Timeouts.Drain, def.Timeouts.Drain)
 	case "Timeouts.HealthSec":
-		return dur(&c.Timeouts.Health)
+		return dur(&c.Timeouts.Health, def.Timeouts.Health)
 	case "Timeouts.HealthCheckSec":
-		return dur(&c.Timeouts.HealthCheck)
+		return dur(&c.Timeouts.HealthCheck, def.Timeouts.HealthCheck)
 	case "HealthCheck.FailOnFailedUnits":
 		switch strings.ToLower(a.Value) {
+		case "":
+			c.FailOnFailedUnits = def.FailOnFailedUnits
 		case "1", "yes", "true", "on":
 			c.FailOnFailedUnits = true
 		case "0", "no", "false", "off":
@@ -170,12 +198,16 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 	case "FleetLock.URL":
 		c.FleetLock.URL = a.Value
 	case "FleetLock.Group":
+		if a.Value == "" {
+			c.FleetLock.Group = def.FleetLock.Group
+			return nil
+		}
 		if !groupRe.MatchString(a.Value) {
 			return fmt.Errorf("group must match %s", groupRe)
 		}
 		c.FleetLock.Group = a.Value
 	case "FleetLock.LockReleaseDelaySec":
-		return dur(&c.FleetLock.LockReleaseDelay)
+		return dur(&c.FleetLock.LockReleaseDelay, def.FleetLock.LockReleaseDelay)
 	case "Metrics.TextfileDirectory":
 		c.TextfileDirectory = a.Value
 	default:
