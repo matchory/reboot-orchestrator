@@ -172,9 +172,9 @@ func TestStatusOutput(t *testing.T) {
 	if err := st.SetLockHeld(time.Date(2026, 1, 2, 1, 0, 0, 0, time.UTC).Unix()); err != nil {
 		t.Fatal(err)
 	}
-	e.write(textfileDir+"/reboot-orchestrator-run.prom",
-		"reboot_orchestrator_last_run_timestamp_seconds 1767315000\n"+
-			`reboot_orchestrator_last_outcome{outcome="blocked",reason="a \"quoted\" reason"} 1`+"\n")
+	if err := st.SetLastOutcome(state.Outcome{Outcome: "blocked", Reason: `a "quoted" reason`, At: 1767315000}); err != nil {
+		t.Fatal(err)
+	}
 	if code := e.do("status"); code != 0 {
 		t.Fatalf("exit %d: %s", code, e.stderr.String())
 	}
@@ -188,29 +188,6 @@ fleet lock: held since 2026-01-02T01:00:00Z
 `
 	if got := e.stdout.String(); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-func TestStatusLastOutcomeFromState(t *testing.T) {
-	e := newTenv(t)
-	// Metrics off: the state record alone carries the last outcome, and it
-	// wins over a stale metrics file.
-	e.write(textfileDir+"/reboot-orchestrator-run.prom",
-		`reboot_orchestrator_last_outcome{outcome="paused",reason="old"} 1`+"\n")
-	if err := e.store().SetLastOutcome(state.Outcome{Outcome: "rebooting", Reason: "rebooting now", At: 1767315000}); err != nil {
-		t.Fatal(err)
-	}
-	for _, conf := range []string{
-		"[Reboot]\nMaintenanceWindow=01:00 3h\n[Metrics]\nTextfileDirectory=" + textfileDir + "\n",
-		"[Reboot]\nMaintenanceWindow=01:00 3h\n",
-	} {
-		e.write(e.env.Paths.ConfigFile(), conf)
-		if code := e.do("status"); code != 0 {
-			t.Fatalf("exit %d: %s", code, e.stderr.String())
-		}
-		if !strings.Contains(e.stdout.String(), "last outcome: rebooting (rebooting now) at 2026-01-02T00:50:00Z\n") {
-			t.Errorf("got:\n%s", e.stdout.String())
-		}
 	}
 }
 

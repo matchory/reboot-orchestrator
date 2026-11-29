@@ -19,6 +19,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/sentinel"
+	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/unitfile"
 	"github.com/matchory/reboot-orchestrator/internal/window"
@@ -81,7 +82,7 @@ func cmdStatus(ctx context.Context, env *cliEnv, args []string) int {
 		fmt.Fprintf(out, "pending restores: %s\n", strings.Join(names, ", "))
 	}
 
-	fmt.Fprintf(out, "last outcome: %s\n", lastOutcome(env, cfg, cfgErr))
+	fmt.Fprintf(out, "last outcome: %s\n", lastOutcome(st))
 
 	if since, held, err := st.LockHeld(); err != nil {
 		fmt.Fprintf(out, "fleet lock: unknown (%v)\n", err)
@@ -106,32 +107,15 @@ func windowLine(cfg config.Config, cfgErr error, now time.Time) string {
 	return "none"
 }
 
-// lastOutcome reads the last run's record from the state, else (state from
-// before it was kept there) from the metrics file `run` wrote.
-func lastOutcome(env *cliEnv, cfg config.Config, cfgErr error) string {
-	if o, ok, err := env.store().LastOutcome(); err != nil {
-		return "unknown (" + err.Error() + ")"
-	} else if ok {
-		return fmt.Sprintf("%s (%s) at %s", o.Outcome, o.Reason, stamp(o.At))
-	}
-	if cfgErr != nil || cfg.TextfileDirectory == "" {
-		return "unknown (no metrics file)"
-	}
-	f, err := os.Open(filepath.Join(env.Paths.Abs(cfg.TextfileDirectory), runner.RunMetricsFile))
-	if err != nil {
-		return "none recorded"
-	}
-	defer f.Close()
-	outcome, reason, ts, ok, err := runner.ParseLastOutcome(f)
+func lastOutcome(st *state.Store) string {
+	o, ok, err := st.LastOutcome()
 	switch {
 	case err != nil:
 		return "unknown (" + err.Error() + ")"
 	case !ok:
 		return "none recorded"
-	case ts == 0:
-		return fmt.Sprintf("%s (%s)", outcome, reason)
 	}
-	return fmt.Sprintf("%s (%s) at %s", outcome, reason, stamp(ts))
+	return fmt.Sprintf("%s (%s) at %s", o.Outcome, o.Reason, stamp(o.At))
 }
 
 func cmdVerify(ctx context.Context, env *cliEnv, args []string) int {

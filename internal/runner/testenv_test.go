@@ -100,7 +100,7 @@ func (e *env) run(o Options) Report {
 // metric returns the sample line of the named metric, or "" if absent.
 func (e *env) metric(name string) string {
 	e.t.Helper()
-	b, err := os.ReadFile(filepath.Join(e.p.Abs(textfileDir), RunMetricsFile))
+	b, err := os.ReadFile(filepath.Join(e.p.Abs(textfileDir), runMetricsFile))
 	if err != nil {
 		return ""
 	}

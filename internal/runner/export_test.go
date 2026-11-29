@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -9,33 +8,6 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
-
-func TestParseLastOutcomeRoundTrip(t *testing.T) {
-	e := newEnv(t)
-	e.write("/run/reboot-required", "")
-	e.config("[Reboot]\nMaintenanceWindow=01:00 3h\nRequireHooks=drain\n[Metrics]\nTextfileDirectory=" + textfileDir + "\n")
-	want(t, e.run(Options{}), Blocked, "RequireHooks=drain but there is no drain hook")
-	b, err := readFile(e, textfileDir+"/"+RunMetricsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	outcome, reason, ts, ok, err := ParseLastOutcome(strings.NewReader(b))
-	if err != nil || !ok || outcome != "blocked" || reason != "RequireHooks=drain but there is no drain hook" || ts != e.clock.T.Unix() {
-		t.Errorf("got %q %q %d %v %v", outcome, reason, ts, ok, err)
-	}
-}
-
-func TestParseLastOutcomeEscapes(t *testing.T) {
-	in := "reboot_orchestrator_last_run_timestamp_seconds 1.7673174e+09\n" +
-		`reboot_orchestrator_last_outcome{outcome="failed",reason="a \"q\" \\ b\nc"} 1` + "\n"
-	outcome, reason, ts, ok, err := ParseLastOutcome(strings.NewReader(in))
-	if err != nil || !ok || outcome != "failed" || reason != "a \"q\" \\ b\nc" || ts != 1767317400 {
-		t.Errorf("got %q %q %d %v %v", outcome, reason, ts, ok, err)
-	}
-	if _, _, _, ok, err := ParseLastOutcome(strings.NewReader("")); ok || err != nil {
-		t.Errorf("empty: %v %v", ok, err)
-	}
-}
 
 func TestSentinelRun(t *testing.T) {
 	e := newEnv(t)
@@ -54,11 +26,6 @@ func TestSentinelRun(t *testing.T) {
 	if _, err := SentinelRun(e.sys, cfg, "custom.service")(t.Context(), []string{"/bin/x"}); err == nil || !strings.Contains(err.Error(), "killed after") {
 		t.Errorf("timeout: %v", err)
 	}
-}
-
-func readFile(e *env, logical string) (string, error) {
-	b, err := os.ReadFile(e.p.Abs(logical))
-	return string(b), err
 }
 
 func loadCfg(t *testing.T, e *env) config.Config {

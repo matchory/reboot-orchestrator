@@ -450,7 +450,7 @@ row, host did not return healthy, paused for 24h, metrics stale.
 | `run [--dry-run] [--ignore-maintenance-window]` | §7.4. `--dry-run` runs steps 1–7, preconditions included, prints the resolved hooks per phase, the hooks a false condition skips (`skipped: x.hook (ConditionPathExists=…)`), and "would reboot" or the reason; changes nothing |
 | `restore` | Pending restores after boot; refuses (exit 1, "run in progress") while a run holds the run lock |
 | `health-check` | §7.4 |
-| `status` | Timer state, paused, sentinel, window, pending restores, last outcome (from the state, else the metrics file), fleet lock held |
+| `status` | Timer state, paused, sentinel, window, pending restores, last outcome (from the state), fleet lock held |
 | `pause --reason <text>`, `unpause` | Operator hold |
 | `release-lock [--forget]` | Releases the fleet lock by hand (the circuit-breaker reset). `--forget` only clears the local lock record, without contacting a server, and warns that a server-side lock, if any, stays held. Refuses while a run is in progress |
 | `forget-drain <hook>`, `forget-drain --all` | Removes drain records without running their restore, with a warning: for a restore that can never succeed. Refuses while a run is in progress |
