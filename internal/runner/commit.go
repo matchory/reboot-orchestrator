@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
-	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/host"
@@ -90,15 +89,14 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 
 	for i, h := range drains {
 		x := r.exec()
-		spec := x.Spec(h, "start", h.ExecStart)
 		// Resolves User=/Group= before the record exists, so a bad user never
 		// leaves a restore pending for a drain that did not run.
-		reasonFile, err := x.PrepareReason(spec.Unit, h.User, h.Group)
+		a, err := x.Prepare(h, "start")
 		if err != nil {
 			abort(nil)
 			return stop, Report{Failed, fmt.Sprintf("drain %s: %v", h.Name, err)}
 		}
-		rec := state.DrainRecord{Hook: h.Name, Seq: i, Restore: x.Spec(h, "restore", h.ExecRestore)}
+		rec := state.DrainRecord{Hook: h.Name, Seq: i, Restore: x.Spec(h, "restore")}
 		if err := st.AddDrain(rec); err != nil {
 			abort(nil)
 			return stop, Report{Failed, fmt.Sprintf("drain %s: recording: %v", h.Name, err)}
@@ -111,9 +109,17 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 			}
 			return err
 		})
-		if res, rep := r.runDrain(ctx, h, spec, reasonFile); res != proceed {
+		res, err := a.Run(ctx)
+		switch {
+		case err != nil:
 			abort(nil)
-			return res, rep
+			return stop, Report{Failed, fmt.Sprintf("drain %s: %v", h.Name, err)}
+		case res.Temporary:
+			abort(nil)
+			return tempFail, Report{Blocked, res.Reason}
+		case !res.OK:
+			abort(nil)
+			return stop, Report{Failed, res.Reason}
 		}
 	}
 
@@ -164,23 +170,6 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 		return refuse("reboot refused: " + err.Error())
 	}
 	return stop, Report{Rebooting, "rebooting now"}
-}
-
-func (r *Runner) runDrain(ctx context.Context, h hook.Hook, spec sysd.ExecSpec, reasonFile string) (stepResult, Report) {
-	x := r.exec()
-	res, err := r.Sys.RunTransient(ctx, spec)
-	if err != nil {
-		return stop, Report{Failed, fmt.Sprintf("drain %s: %v", h.Name, err)}
-	}
-	switch {
-	case res.TimedOut:
-		return stop, Report{Failed, x.Reason(string(hook.Drain), h.Name, reasonFile, "killed after "+duration.Seconds(spec.Timeout))}
-	case res.ExitCode == 75:
-		return tempFail, Report{Blocked, x.Reason(string(hook.Drain), h.Name, reasonFile, "exited 75")}
-	case res.ExitCode != 0:
-		return stop, Report{Failed, x.Reason(string(hook.Drain), h.Name, reasonFile, fmt.Sprintf("exited %d", res.ExitCode))}
-	}
-	return proceed, Report{}
 }
 
 // restart starts the units the stop batch stopped, even when the run is being

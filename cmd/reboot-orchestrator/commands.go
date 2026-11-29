@@ -5,11 +5,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
+	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/postboot"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
@@ -285,7 +285,7 @@ func cmdDeferWhileActive(ctx context.Context, env *cliEnv, args []string) int {
 	msg := fmt.Sprintf("deferred: %s active", active[0])
 	fmt.Fprintln(env.Stderr, msg)
 	if f := env.Getenv("REBOOT_ORCHESTRATOR_REASON_FILE"); f != "" {
-		if err := os.WriteFile(env.Paths.Abs(f), []byte(msg+"\n"), 0o644); err != nil {
+		if err := hookexec.WriteReason(env.Paths.Abs(f), msg); err != nil {
 			fmt.Fprintf(env.Stderr, "reboot-orchestrator: writing the reason file: %v\n", err)
 		}
 	}

@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
@@ -40,9 +39,14 @@ func (e Exec) log() *slog.Logger {
 	return e.Log
 }
 
-// Spec is the transient unit that runs one action of a .hook file.
-func (e Exec) Spec(h hook.Hook, action string, argv []string) sysd.ExecSpec {
+// Spec is the transient unit that runs one action, "start" or "restore", of
+// a .hook file.
+func (e Exec) Spec(h hook.Hook, action string) sysd.ExecSpec {
 	unit := hook.TransientUnitName(h.Phase, action, h.Name)
+	argv := h.ExecStart
+	if action == "restore" {
+		argv = h.ExecRestore
+	}
 	return sysd.ExecSpec{
 		Unit: unit,
 		Argv: argv,
@@ -59,39 +63,100 @@ func (e Exec) Spec(h hook.Hook, action string, argv []string) sysd.ExecSpec {
 	}
 }
 
-// MemberResult is how a target member's run went. Detail says why it did not
-// pass: "exited <n>", "failed with result <r>" or "killed after <n>s".
-type MemberResult struct {
+// Result is how a hook action went. Reason says why it did not pass: the
+// hook's first reason line, else "<phase> <name> exited <n>", "... failed
+// with result <r>" or "... killed after <n>s".
+type Result struct {
 	OK, Temporary bool
-	Detail        string
+	Reason        string
 }
 
-// RunMember starts a oneshot target member and waits for it, stopping it once
-// it overruns timeout. A member that did not pass is reset so it does not
-// trip failed-unit checks. The error is for failures to talk to systemd.
-func (e Exec) RunMember(ctx context.Context, name string, timeout time.Duration) (MemberResult, error) {
-	tctx, cancel := context.WithTimeout(ctx, timeout)
+// exitTemporary is EX_TEMPFAIL, a hook's "try again later".
+const exitTemporary = 75
+
+// Action is one action of a hook, its reason file prepared.
+type Action struct {
+	e          Exec
+	h          hook.Hook
+	spec       sysd.ExecSpec // unset for a target member
+	reasonFile string
+}
+
+// Prepare creates the reason file of h's action, resolving User= and Group=,
+// so a caller can fail before anything runs.
+func (e Exec) Prepare(h hook.Hook, action string) (Action, error) {
+	// systemd reads a zero timeout as none at all.
+	if h.Timeout <= 0 {
+		return Action{}, errors.New("no timeout")
+	}
+	if !h.FromTarget {
+		spec := e.Spec(h, action)
+		if err := e.prepareReason(spec.Unit, h.User, h.Group); err != nil {
+			return Action{}, err
+		}
+		return Action{e: e, h: h, spec: spec, reasonFile: e.reasonPath(spec.Unit)}, nil
+	}
+	err := e.prepareReason(h.Name, h.User, "")
+	var lerr lookupError
+	if errors.As(err, &lerr) {
+		// A User= that does not resolve (DynamicUser=) leaves the file root's:
+		// the member still runs and only its reason may be lost.
+		e.log().Warn("reason file left owned by root", "unit", h.Name, "err", err)
+	} else if err != nil {
+		return Action{}, err
+	}
+	return Action{e: e, h: h, reasonFile: e.reasonPath(h.Name)}, nil
+}
+
+// Run runs the action and waits for it: a .hook's command as a transient
+// unit, a target member as itself, stopped once it overruns the hook's
+// timeout. The error is for failures to talk to systemd.
+func (a Action) Run(ctx context.Context) (Result, error) {
+	if a.h.FromTarget {
+		return a.e.runMember(ctx, a.h, a.reasonFile)
+	}
+	return a.e.runSpec(ctx, string(a.h.Phase), a.h.Name, a.spec, a.reasonFile)
+}
+
+func (e Exec) runSpec(ctx context.Context, label, name string, spec sysd.ExecSpec, reasonFile string) (Result, error) {
+	res, err := e.Sys.RunTransient(ctx, spec)
+	switch {
+	case err != nil:
+		return Result{}, err
+	case res.TimedOut:
+		return e.failed(label, name, reasonFile, "killed after "+duration.Seconds(spec.Timeout), false), nil
+	case res.ExitCode != 0:
+		return e.failed(label, name, reasonFile, fmt.Sprintf("exited %d", res.ExitCode), res.ExitCode == exitTemporary), nil
+	}
+	return Result{OK: true}, nil
+}
+
+// runMember resets a member that did not pass, so it does not trip
+// failed-unit checks.
+func (e Exec) runMember(ctx context.Context, h hook.Hook, reasonFile string) (Result, error) {
+	label := string(h.Phase)
+	tctx, cancel := context.WithTimeout(ctx, h.Timeout)
 	defer cancel()
-	u, err := e.Sys.StartUnitWait(tctx, name)
+	u, err := e.Sys.StartUnitWait(tctx, h.Name)
 	if err != nil {
 		if ctx.Err() != nil || tctx.Err() == nil {
-			return MemberResult{}, err
+			return Result{}, err
 		}
-		if err := e.Sys.StopUnit(ctx, name); err != nil {
-			e.log().Error("stopping overrunning unit", "unit", name, "err", err)
+		if err := e.Sys.StopUnit(ctx, h.Name); err != nil {
+			e.log().Error("stopping overrunning unit", "unit", h.Name, "err", err)
 		}
-		e.resetFailed(ctx, name)
-		return MemberResult{Detail: "killed after " + duration.Seconds(timeout)}, nil
+		e.resetFailed(ctx, h.Name)
+		return e.failed(label, h.Name, reasonFile, "killed after "+duration.Seconds(h.Timeout), false), nil
 	}
 	if u.ExecMainStatus == 0 && u.Result == "success" && u.ActiveState != "failed" {
-		return MemberResult{OK: true}, nil
+		return Result{OK: true}, nil
 	}
-	e.resetFailed(ctx, name)
+	e.resetFailed(ctx, h.Name)
 	detail := fmt.Sprintf("exited %d", u.ExecMainStatus)
 	if u.ExecMainStatus == 0 {
 		detail = "failed with result " + u.Result
 	}
-	return MemberResult{Temporary: u.ExecMainStatus == 75, Detail: detail}, nil
+	return e.failed(label, h.Name, reasonFile, detail, u.ExecMainStatus == exitTemporary), nil
 }
 
 func (e Exec) resetFailed(ctx context.Context, name string) {
@@ -100,23 +165,29 @@ func (e Exec) resetFailed(ctx context.Context, name string) {
 	}
 }
 
+// failed words the reason: the hook's first reason line, else the detail.
+func (e Exec) failed(label, name, reasonFile, detail string, temporary bool) Result {
+	reason := fmt.Sprintf("%s %s %s", label, name, detail)
+	if line := e.readReason(reasonFile); line != "" {
+		reason = fmt.Sprintf("%s %s: %s", label, name, line)
+	}
+	return Result{Temporary: temporary, Reason: reason}
+}
+
 // Restore runs a drain's restore from its record, never from the current hook
 // file, and removes the record once the restore exited 0.
 func (e Exec) Restore(ctx context.Context, st *state.Store, rec state.DrainRecord) error {
 	spec := rec.Restore
 	// Restoring matters more than the reason file, so it runs regardless.
-	if _, err := e.PrepareReason(spec.Unit, spec.User, spec.Group); err != nil {
+	if err := e.prepareReason(spec.Unit, spec.User, spec.Group); err != nil {
 		e.log().Error("preparing restore reason file", "hook", rec.Hook, "err", err)
 	}
-	reasonFile := e.reasonPath(spec.Unit)
-	res, err := e.Sys.RunTransient(ctx, spec)
-	switch {
-	case err != nil:
+	res, err := e.runSpec(ctx, "restore", rec.Hook, spec, e.reasonPath(spec.Unit))
+	if err != nil {
 		return fmt.Errorf("restore %s: %w", rec.Hook, err)
-	case res.TimedOut:
-		return errors.New(e.Reason("restore", rec.Hook, reasonFile, "killed after "+duration.Seconds(spec.Timeout)))
-	case res.ExitCode != 0:
-		return errors.New(e.Reason("restore", rec.Hook, reasonFile, fmt.Sprintf("exited %d", res.ExitCode)))
+	}
+	if !res.OK {
+		return errors.New(res.Reason)
 	}
 	if err := st.RemoveDrain(rec.Hook); err != nil {
 		return fmt.Errorf("restore %s: removing drain record: %w", rec.Hook, err)
@@ -124,78 +195,61 @@ func (e Exec) Restore(ctx context.Context, st *state.Store, rec state.DrainRecor
 	return nil
 }
 
-// Reason is the hook's first reason line, else the detail.
-func (e Exec) Reason(phase, name, reasonFile, detail string) string {
-	if line := e.readReason(reasonFile); line != "" {
-		return fmt.Sprintf("%s %s: %s", phase, name, line)
-	}
-	return fmt.Sprintf("%s %s %s", phase, name, detail)
-}
-
 func (e Exec) reasonPath(unit string) string { return path.Join(e.Paths.RunDir(), "reason", unit) }
-
-// PrepareMemberReason is PrepareReason for a target member. A User= that does
-// not resolve (DynamicUser=) leaves the file root's: the member still runs and
-// only its reason may be lost.
-func (e Exec) PrepareMemberReason(unit, userName string) (string, error) {
-	logical, err := e.PrepareReason(unit, userName, "")
-	var lerr lookupError
-	if errors.As(err, &lerr) {
-		e.log().Warn("reason file left owned by root", "unit", unit, "err", err)
-		return e.reasonPath(unit), nil
-	}
-	return logical, err
-}
 
 type lookupError struct{ error }
 
-// PrepareReason creates an empty reason file for unit, owned by userName (and
-// groupName, else the user's primary group) when set so the hook can write it,
-// and returns its logical path.
-func (e Exec) PrepareReason(unit, userName, groupName string) (string, error) {
-	logical := e.reasonPath(unit)
-	real := e.Paths.Abs(logical)
+// prepareReason creates an empty reason file for unit, owned by userName (and
+// groupName, else the user's primary group) when set so the hook can write it.
+func (e Exec) prepareReason(unit, userName, groupName string) error {
+	real := e.Paths.Abs(e.reasonPath(unit))
 	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
-		return "", fmt.Errorf("reason file: %w", err)
+		return fmt.Errorf("reason file: %w", err)
 	}
 	// Recreated rather than truncated, so a previous owner keeps no access.
 	if err := os.Remove(real); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("reason file: %w", err)
+		return fmt.Errorf("reason file: %w", err)
 	}
 	f, err := os.OpenFile(real, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
-		return "", fmt.Errorf("reason file: %w", err)
+		return fmt.Errorf("reason file: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return "", fmt.Errorf("reason file: %w", err)
+		return fmt.Errorf("reason file: %w", err)
 	}
 	if userName == "" {
-		return logical, nil
+		return nil
 	}
 	u, err := user.Lookup(userName)
 	if err != nil {
-		return "", lookupError{fmt.Errorf("User=%s: %w", userName, err)}
+		return lookupError{fmt.Errorf("User=%s: %w", userName, err)}
 	}
 	uid, err := strconv.Atoi(u.Uid)
 	if err != nil {
-		return "", fmt.Errorf("User=%s: uid %q: %w", userName, u.Uid, err)
+		return fmt.Errorf("User=%s: uid %q: %w", userName, u.Uid, err)
 	}
 	gidStr := u.Gid
 	if groupName != "" {
 		g, err := user.LookupGroup(groupName)
 		if err != nil {
-			return "", lookupError{fmt.Errorf("Group=%s: %w", groupName, err)}
+			return lookupError{fmt.Errorf("Group=%s: %w", groupName, err)}
 		}
 		gidStr = g.Gid
 	}
 	gid, err := strconv.Atoi(gidStr)
 	if err != nil {
-		return "", fmt.Errorf("gid %q: %w", gidStr, err)
+		return fmt.Errorf("gid %q: %w", gidStr, err)
 	}
 	if err := os.Chown(real, uid, gid); err != nil {
-		return "", fmt.Errorf("reason file: %w", err)
+		return fmt.Errorf("reason file: %w", err)
 	}
-	return logical, nil
+	return nil
+}
+
+// WriteReason writes msg as the reason a hook gives, to the file its
+// REBOOT_ORCHESTRATOR_REASON_FILE names.
+func WriteReason(path, msg string) error {
+	return os.WriteFile(path, []byte(msg+"\n"), 0o644)
 }
 
 // readReason returns the first line of the reason file, or "".

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
-	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 	"github.com/matchory/reboot-orchestrator/internal/host"
@@ -133,41 +132,17 @@ func (p *PostBoot) attempt(ctx context.Context, cfg config.Config, st *state.Sto
 	}
 	x := p.exec()
 	for _, h := range hooks[hook.Health] {
-		if err := p.runHealth(ctx, x, cfg, h); err != nil {
-			return err
+		a, err := x.Prepare(h, "start")
+		var res hookexec.Result
+		if err == nil {
+			res, err = a.Run(ctx)
 		}
-	}
-	return nil
-}
-
-func (p *PostBoot) runHealth(ctx context.Context, x hookexec.Exec, cfg config.Config, h hook.Hook) error {
-	if h.FromTarget {
-		reasonFile, err := x.PrepareMemberReason(h.Name, h.User)
-		if err != nil {
-			return fmt.Errorf("health %s: %w", h.Name, err)
-		}
-		res, err := x.RunMember(ctx, h.Name, h.Timeout)
 		if err != nil {
 			return fmt.Errorf("health %s: %w", h.Name, err)
 		}
 		if !res.OK {
-			return errors.New(x.Reason(string(hook.Health), h.Name, reasonFile, res.Detail))
+			return errors.New(res.Reason)
 		}
-		return nil
-	}
-	spec := x.Spec(h, "start", h.ExecStart)
-	reasonFile, err := x.PrepareReason(spec.Unit, h.User, h.Group)
-	if err != nil {
-		return fmt.Errorf("health %s: %w", h.Name, err)
-	}
-	res, err := p.Sys.RunTransient(ctx, spec)
-	switch {
-	case err != nil:
-		return fmt.Errorf("health %s: %w", h.Name, err)
-	case res.TimedOut:
-		return errors.New(x.Reason(string(hook.Health), h.Name, reasonFile, "killed after "+duration.Seconds(spec.Timeout)))
-	case res.ExitCode != 0:
-		return errors.New(x.Reason(string(hook.Health), h.Name, reasonFile, fmt.Sprintf("exited %d", res.ExitCode)))
 	}
 	return nil
 }
