@@ -1,0 +1,232 @@
+// Package fake is a scriptable, deterministic in-memory sysd.Systemd.
+//
+// Configure it through the exported fields before use. To change them while
+// other goroutines use the fake, go through Update, which holds the mutex;
+// read the call history with CallLog. Direct field access is only safe while
+// nothing else touches the fake.
+//
+// Calls records every method call in order, one string each:
+//
+//	run <unit> <argv0>      RunTransient
+//	wants <target>          TargetWants
+//	unit <name>             Unit
+//	startwait <name>        StartUnitWait
+//	stop <name>             StopUnit
+//	resetfailed <name>      ResetFailed
+//	stopbatch a,b           StopBatch, names sorted
+//	start <name>            StartUnits, one entry per unit in the given order
+//	failed                  FailedServices
+//	timer <name>            TimerEnabledActive
+//	inhibitors              Inhibitors
+//	reboot                  Reboot
+//	ntp                     NTPSynchronized
+//	active p1,p2            ActiveUnits, patterns in the given order
+//
+// A unit missing from Units is "inactive" for Unit and "active" for StopBatch
+// and StartUnitWait. StopUnit and StopBatch set stopped units to "inactive";
+// StartUnitWait stores and returns the scripted state, "active" by default.
+package fake
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/matchory/reboot-orchestrator/internal/sysd"
+)
+
+type Systemd struct {
+	mu sync.Mutex
+
+	// Results holds RunTransient results per unit name, consumed in order;
+	// when exhausted or absent the exit code is 0.
+	Results map[string][]sysd.ExecResult
+	// OnRun, when set, replaces Results. It runs without the mutex held.
+	OnRun func(sysd.ExecSpec) (sysd.ExecResult, error)
+
+	Calls []string
+
+	Wants          map[string][]string
+	Units          map[string]sysd.UnitInfo
+	StopBatchFails bool
+	InhibitorsList []sysd.Inhibitor
+	RebootErr      error
+	Failed         []string
+	Synced         bool
+	TimerOn        bool
+	Active         []string
+}
+
+var _ sysd.Systemd = (*Systemd)(nil)
+
+// Update runs fn with the mutex held.
+func (f *Systemd) Update(fn func(*Systemd)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
+}
+
+// CallLog returns a copy of Calls.
+func (f *Systemd) CallLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Calls)
+}
+
+func (f *Systemd) record(s string) { f.Calls = append(f.Calls, s) }
+
+func (f *Systemd) setState(name, state string) {
+	if f.Units == nil {
+		f.Units = map[string]sysd.UnitInfo{}
+	}
+	u := f.Units[name]
+	u.Name = name
+	u.ActiveState = state
+	f.Units[name] = u
+}
+
+func (f *Systemd) RunTransient(_ context.Context, s sysd.ExecSpec) (sysd.ExecResult, error) {
+	f.mu.Lock()
+	argv0 := ""
+	if len(s.Argv) > 0 {
+		argv0 = s.Argv[0]
+	}
+	f.record("run " + s.Unit + " " + argv0)
+	onRun := f.OnRun
+	var res sysd.ExecResult
+	if onRun == nil {
+		if q := f.Results[s.Unit]; len(q) > 0 {
+			res = q[0]
+			f.Results[s.Unit] = q[1:]
+		}
+	}
+	f.mu.Unlock()
+	if onRun != nil {
+		return onRun(s)
+	}
+	return res, nil
+}
+
+func (f *Systemd) TargetWants(_ context.Context, target string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("wants " + target)
+	return slices.Clone(f.Wants[target]), nil
+}
+
+func (f *Systemd) Unit(_ context.Context, name string) (sysd.UnitInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("unit " + name)
+	u, ok := f.Units[name]
+	if !ok {
+		u.ActiveState = "inactive"
+	}
+	u.Name = name
+	return u, nil
+}
+
+func (f *Systemd) StartUnitWait(_ context.Context, name string) (sysd.UnitInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("startwait " + name)
+	state := "active"
+	if u, ok := f.Units[name]; ok && u.ActiveState != "" {
+		state = u.ActiveState
+	}
+	f.setState(name, state)
+	return f.Units[name], nil
+}
+
+func (f *Systemd) StopUnit(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("stop " + name)
+	f.setState(name, "inactive")
+	return nil
+}
+
+func (f *Systemd) ResetFailed(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("resetfailed " + name)
+	return nil
+}
+
+func (f *Systemd) StopBatch(_ context.Context, units []string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	names := slices.Sorted(slices.Values(units))
+	f.record("stopbatch " + strings.Join(names, ","))
+	var stopped []string
+	for _, n := range names {
+		if u, ok := f.Units[n]; !ok || u.ActiveState == "" || u.ActiveState == "active" {
+			stopped = append(stopped, n)
+		}
+	}
+	if f.StopBatchFails {
+		if len(stopped) > 1 {
+			stopped = stopped[:1]
+		}
+		for _, n := range stopped {
+			f.setState(n, "inactive")
+		}
+		return stopped, errors.New("fake: stop batch failed")
+	}
+	for _, n := range stopped {
+		f.setState(n, "inactive")
+	}
+	return stopped, nil
+}
+
+func (f *Systemd) StartUnits(_ context.Context, units []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, n := range units {
+		f.record("start " + n)
+	}
+}
+
+func (f *Systemd) FailedServices(context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("failed")
+	return slices.Clone(f.Failed), nil
+}
+
+func (f *Systemd) TimerEnabledActive(_ context.Context, name string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("timer " + name)
+	return f.TimerOn, nil
+}
+
+func (f *Systemd) Inhibitors(context.Context) ([]sysd.Inhibitor, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("inhibitors")
+	return slices.Clone(f.InhibitorsList), nil
+}
+
+func (f *Systemd) Reboot(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("reboot")
+	return f.RebootErr
+}
+
+func (f *Systemd) NTPSynchronized(context.Context) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("ntp")
+	return f.Synced, nil
+}
+
+func (f *Systemd) ActiveUnits(_ context.Context, patterns []string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("active " + strings.Join(patterns, ","))
+	return slices.Clone(f.Active), nil
+}

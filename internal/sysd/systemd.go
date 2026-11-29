@@ -1,0 +1,82 @@
+// Package sysd is the boundary to systemd and logind. Everything that talks to
+// the init system goes through Systemd so it can be faked in tests.
+package sysd
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+type ExecSpec struct {
+	Unit            string
+	Argv            []string
+	Env             []string
+	EnvironmentFile string
+	User            string
+	Group           string
+	Timeout         time.Duration
+	StateDirectory  string
+}
+
+type ExecResult struct {
+	ExitCode int
+	TimedOut bool
+}
+
+type UnitInfo struct {
+	Name           string
+	Type           string
+	ActiveState    string
+	Result         string
+	After          []string
+	Before         []string
+	ExecMainStatus int
+}
+
+type Inhibitor struct {
+	What string
+	Who  string
+	Why  string
+	Mode string
+}
+
+type Systemd interface {
+	// RunTransient runs a oneshot transient unit with RuntimeMaxSec=Timeout,
+	// CollectMode=inactive-or-failed and ExecStartEx flag no-env-expand, and
+	// waits for it to exit.
+	RunTransient(ctx context.Context, s ExecSpec) (ExecResult, error)
+	TargetWants(ctx context.Context, target string) ([]string, error)
+	Unit(ctx context.Context, name string) (UnitInfo, error)
+	// StartUnitWait starts the unit, waits for the job and returns the unit's
+	// state after it.
+	StartUnitWait(ctx context.Context, name string) (UnitInfo, error)
+	StopUnit(ctx context.Context, name string) error
+	ResetFailed(ctx context.Context, name string) error
+	// StopBatch stops units in one transaction; stopped are the units that
+	// were active before and are now inactive or failed.
+	StopBatch(ctx context.Context, units []string) (stopped []string, err error)
+	// StartUnits starts units best effort and logs failures.
+	StartUnits(ctx context.Context, units []string)
+	FailedServices(ctx context.Context) ([]string, error)
+	TimerEnabledActive(ctx context.Context, name string) (bool, error)
+	Inhibitors(ctx context.Context) ([]Inhibitor, error)
+	// Reboot calls logind Reboot(false).
+	Reboot(ctx context.Context) error
+	NTPSynchronized(ctx context.Context) (bool, error)
+	// ActiveUnits returns units matching the globs in state active or activating.
+	ActiveUnits(ctx context.Context, patterns []string) ([]string, error)
+}
+
+// BlocksShutdown reports whether the inhibitor holds back a shutdown.
+func BlocksShutdown(i Inhibitor) bool {
+	if i.Mode != "block" && i.Mode != "block-weak" {
+		return false
+	}
+	for _, w := range strings.Split(i.What, ":") {
+		if w == "shutdown" {
+			return true
+		}
+	}
+	return false
+}
