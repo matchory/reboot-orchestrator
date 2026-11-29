@@ -599,7 +599,7 @@ func TestReleaseLockRefusesDuringRun(t *testing.T) {
 	}
 	e.holdRunLock()
 	for _, args := range [][]string{{"release-lock"}, {"release-lock", "--forget"}} {
-		if code := e.do(args...); code != 1 || !strings.Contains(e.stderr.String(), "run in progress") {
+		if code := e.do(args...); code != 1 || !strings.Contains(e.stderr.String(), "run or health check in progress") {
 			t.Errorf("%v: exit %d, stderr %q", args, code, e.stderr.String())
 		}
 	}
@@ -663,7 +663,7 @@ func TestForgetDrainRefusesDuringRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.holdRunLock()
-	if code := e.do("forget-drain", "--all"); code != 1 || !strings.Contains(e.stderr.String(), "run in progress") {
+	if code := e.do("forget-drain", "--all"); code != 1 || !strings.Contains(e.stderr.String(), "run or health check in progress") {
 		t.Errorf("exit %d, stderr %q", code, e.stderr.String())
 	}
 	if ds, _ := e.store().Drains(); len(ds) != 1 {

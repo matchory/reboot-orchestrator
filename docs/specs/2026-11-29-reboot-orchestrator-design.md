@@ -319,8 +319,11 @@ else or a timeout is a failure.
   progress (that run restores its own drains), but not while a health check
   runs, which waits for it. `run`, `release-lock` and `forget-drain` take
   the run lock (`/run/reboot-orchestrator/run.lock`) exclusively, the health
-  check shared, and `restore` only probes it shared; none waits for it. A drain's `User=`/`Group=`
-  are resolved before its record is written, so a bad user leaves no record.
+  check shared, and `restore` only probes it shared; none waits for it. Two
+  health checks may therefore overlap; each only records its success and
+  releases the fleet lock, so a clash can at worst fail one of them, which
+  keeps the lock. A drain's `User=`/`Group=` are resolved before its record
+  is written, so a bad user leaves no record.
   A restore must be safe after a drain that took nothing, must wait for its
   own service itself, and must leave the host as the drain found it: a hook
   that finds its service already drained (say an operator drained the node)
@@ -362,14 +365,24 @@ else or a timeout is a failure.
 10. Stop batch.
 11. Check inhibitors again, record `boot_id` and the reboot timestamp, then
     logind `Reboot`. If an inhibitor appeared or logind refuses: start the
-    stopped units, restore, `failed`. A `Reboot` call that returns an error
-    counts as a refusal only once the host is known not to be shutting down
-    (logind `PreparingForShutdown` false and systemd `SystemState` not
-    `stopping`). If it is shutting down, the run ends `rebooting` ("rebooting
-    (reboot call returned: …)") and keeps the reboot and drain records and
-    the fleet lock. If that state cannot be read, the same is kept and no
-    unit is started again, but the run is `failed`, naming both errors; the
-    health check then fails if the host did not reboot.
+    stopped units (the wait bounded by `DrainSec`, as after a failed stop
+    batch), restore, `failed`. A `Reboot` call that returns an error counts
+    as a refusal only once the host is known not to be shutting down (logind
+    `PreparingForShutdown` false and systemd `SystemState` not `stopping`,
+    read within 30s). If it is shutting down, the run ends `rebooting`
+    ("rebooting (reboot call returned: …)") and keeps the reboot and drain
+    records and the fleet lock. If that state cannot be read in time, the
+    same is kept and no unit is started again, but the run is `failed`,
+    naming both errors; it counts as an unsuccessful run even if the reboot
+    then completes. Either way, if the host stays up after all, nothing
+    undoes the attempt: the stop units stay stopped, the drains stay in
+    place, the fleet lock stays held (the health check runs only at boot),
+    every later run ends `blocked` ("restore pending: …", or "fleet lock
+    still held" once the records are gone) and
+    `reboot_orchestrator_consecutive_unsuccessful_runs` climbs. To recover,
+    reboot by hand, which lets restore and the health check finish as after
+    any reboot; or run `restore`, start the stop units again and
+    `release-lock`.
 
 A temporary failure in steps 5–8 retries from step 1 every
 `RetryIntervalSec` until the cutoff, then ends `window_closed`; in a run
@@ -461,12 +474,12 @@ row, host did not return healthy, paused for 24h, metrics stale.
 | Command | Does |
 |---|---|
 | `run [--dry-run] [--ignore-maintenance-window]` | §7.4. `--dry-run` runs steps 1–7, preconditions included, prints the resolved hooks per phase with their `Description=` (`  x.hook — Drain this Elasticsearch node`; a target member's is the unit's own), the hooks a false condition skips (`skipped: x.hook (ConditionPathExists=…)`), and "would reboot" or the reason; changes nothing |
-| `restore` | Pending restores after boot; refuses (exit 1, "run in progress") while a run holds the run lock, not while a health check does (§7.4) |
+| `restore` | Pending restores after boot; refuses (exit 1, "run or health check in progress") while a run holds the run lock, not while a health check does (§7.4) |
 | `health-check` | §7.4 |
 | `status` | Timer state, paused, sentinel, window, pending restores, last outcome (from the state), fleet lock held |
 | `pause --reason <text>`, `unpause` | Operator hold |
-| `release-lock [--forget]` | Releases the fleet lock by hand (the circuit-breaker reset). `--forget` only clears the local lock record, without contacting a server, and warns that a server-side lock, if any, stays held. Refuses while a run is in progress |
-| `forget-drain <hook>`, `forget-drain --all` | Removes drain records without running their restore, with a warning: for a restore that can never succeed. Refuses while a run is in progress |
+| `release-lock [--forget]` | Releases the fleet lock by hand (the circuit-breaker reset). `--forget` only clears the local lock record, without contacting a server, and warns that a server-side lock, if any, stays held. Refuses while a run or health check is in progress |
+| `forget-drain <hook>`, `forget-drain --all` | Removes drain records without running their restore, with a warning: for a restore that can never succeed. Refuses while a run or health check is in progress |
 | `verify [path…]` | Lints config and hooks, like `systemd-analyze verify` |
 | `cat <hook>` | The merged hook with drop-ins, like `systemctl cat` |
 | `metrics` | Writes the periodic metrics |

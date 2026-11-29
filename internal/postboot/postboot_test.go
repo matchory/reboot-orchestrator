@@ -243,7 +243,7 @@ func TestRestoreRefusesDuringRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantErr(t, e.restore(), "run in progress")
+	wantErr(t, e.restore(), "run or health check in progress")
 	if c := e.sys.CallLog(); len(c) != 0 {
 		t.Fatalf("systemd calls %q", c)
 	}
@@ -716,7 +716,7 @@ func TestHealthWaitsOutRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	wantErr(t, e.healthCheck(), "run in progress")
+	wantErr(t, e.healthCheck(), "run or health check in progress")
 	if _, ok := e.metric("reboot_orchestrator_health_check_success"); ok {
 		t.Fatal("metrics written")
 	}

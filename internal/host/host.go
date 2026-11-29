@@ -14,7 +14,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 )
 
-var ErrLocked = errors.New("run in progress")
+var ErrLocked = errors.New("run or health check in progress")
 
 // LockRun takes the run lock exclusively without waiting; ErrLocked if any
 // other command holds it.
