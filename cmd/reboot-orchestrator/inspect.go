@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	iofs "io/fs"
@@ -16,7 +15,6 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/metrics"
-	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/sentinel"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -166,39 +164,21 @@ func verifyFile(env *cliEnv, file string) error {
 	if err != nil {
 		return err
 	}
-	switch filepath.Ext(file) {
-	case ".conf":
-		// config.Load reads the base file at its fixed place, so lend it a
-		// scratch root holding only this file.
-		root, err := os.MkdirTemp("", "reboot-orchestrator-verify-")
-		if err != nil {
-			return err
-		}
-		defer os.RemoveAll(root)
-		p := paths.Paths{Root: root}
-		target := p.Abs(p.ConfigFile())
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, data, 0o644); err != nil {
-			return err
-		}
-		if _, err := config.Load(p); err != nil {
-			return errors.New(strings.ReplaceAll(err.Error(), p.ConfigFile(), file))
-		}
-	case ".hook":
-		as, err := unitfile.Parse(bytes.NewReader(data), file)
-		if err != nil {
-			return err
-		}
-		f := &unitfile.File{Name: file, Sources: []string{file}, Assignments: as}
-		if _, err := hook.Parse(f, config.Default().Timeouts.Ceilings()); err != nil {
-			return err
-		}
-	default:
+	ext := filepath.Ext(file)
+	if ext != ".conf" && ext != ".hook" {
 		return fmt.Errorf("%s: neither a .conf nor a .hook file", file)
 	}
-	return nil
+	as, err := unitfile.Parse(bytes.NewReader(data), file)
+	if err != nil {
+		return err
+	}
+	f := &unitfile.File{Name: file, Sources: []string{file}, Assignments: as}
+	if ext == ".conf" {
+		_, err = config.FromFile(f)
+	} else {
+		_, err = hook.Parse(f, config.Default().Timeouts.Ceilings())
+	}
+	return err
 }
 
 func cmdCat(ctx context.Context, env *cliEnv, args []string) int {

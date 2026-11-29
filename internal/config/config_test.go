@@ -153,7 +153,7 @@ func TestLoadTimeZoneLocalRejected(t *testing.T) {
 func TestLoadFailedParseKeepsValue(t *testing.T) {
 	var c Config
 	c.RetryInterval = time.Minute
-	err := c.apply(unitfileAssignment("Reboot", "RetryIntervalSec", "soon"), map[string]bool{})
+	err := c.apply(unitfileAssignment("Reboot", "RetryIntervalSec", "soon"), Default(), map[string]bool{})
 	if err == nil || c.RetryInterval != time.Minute {
 		t.Errorf("err=%v interval=%v", err, c.RetryInterval)
 	}

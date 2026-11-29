@@ -77,38 +77,42 @@ func (c Config) TextfileDir(p paths.Paths) string {
 	return p.Abs(c.TextfileDirectory)
 }
 
-// Load applies the base file and drop-ins over the defaults. A list key's
-// first assignment replaces its default; an empty assignment clears it.
+// Load reads the base file and drop-ins and applies them with FromFile.
 func Load(p paths.Paths) (Config, error) {
 	f, err := unitfile.LoadDropins(p.ConfigFile(), p.ConfigDropinDirs(), p.FS())
 	if err != nil {
 		return Config{}, err
 	}
-	c := Default()
+	return FromFile(f)
+}
+
+// FromFile applies f's assignments over the defaults. A list key's first
+// assignment replaces its default; an empty assignment clears a list and
+// resets a scalar to its default, as in systemd.
+func FromFile(f *unitfile.File) (Config, error) {
+	c, def := Default(), Default()
 	seen := map[string]bool{}
 	for _, a := range f.Assignments {
-		if err := c.apply(a, seen); err != nil {
+		if err := c.apply(a, def, seen); err != nil {
 			return Config{}, fmt.Errorf("%s:%d: %s=%q: %w", a.File, a.Line, a.Key, a.Value, err)
 		}
 	}
 	return c, nil
 }
 
-func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
-	id := a.Section + "." + a.Key
-	list := func(dst *[]string, v string) {
-		if !seen[id] {
-			*dst = nil
-			seen[id] = true
-		}
-		if v == "" {
-			*dst = nil
-			return
-		}
-		*dst = append(*dst, v)
+// setList applies one assignment of a list key: the first replaces the
+// default, an empty one (no values) clears the list.
+func setList[T any](dst *[]T, first bool, vs ...T) {
+	if first || len(vs) == 0 {
+		*dst = nil
 	}
-	// An empty assignment resets a scalar to its default, as in systemd.
-	def := Default()
+	*dst = append(*dst, vs...)
+}
+
+func (c *Config) apply(a unitfile.Assignment, def Config, seen map[string]bool) error {
+	id := a.Section + "." + a.Key
+	first := !seen[id]
+	seen[id] = true
 	dur := func(dst *time.Duration, d0 time.Duration) error {
 		if a.Value == "" {
 			*dst = d0
@@ -146,19 +150,15 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 	}
 	switch id {
 	case "Reboot.MaintenanceWindow":
-		if !seen[id] {
-			c.Windows = nil
-			seen[id] = true
+		var ws []window.Spec
+		if a.Value != "" {
+			w, err := window.Parse(a.Value)
+			if err != nil {
+				return err
+			}
+			ws = append(ws, w)
 		}
-		if a.Value == "" {
-			c.Windows = nil
-			return nil
-		}
-		w, err := window.Parse(a.Value)
-		if err != nil {
-			return err
-		}
-		c.Windows = append(c.Windows, w)
+		setList(&c.Windows, first, ws...)
 	case "Reboot.TimeZone":
 		if a.Value == "" {
 			c.TimeZone = def.TimeZone
@@ -188,16 +188,13 @@ func (c *Config) apply(a unitfile.Assignment, seen map[string]bool) error {
 			}
 			phases = append(phases, hook.Phase(ph))
 		}
-		if !seen[id] {
-			c.RequireHooks = nil
-			seen[id] = true
-		}
-		if len(phases) == 0 {
-			c.RequireHooks = nil
-		}
-		c.RequireHooks = append(c.RequireHooks, phases...)
+		setList(&c.RequireHooks, first, phases...)
 	case "RebootSentinel.Path":
-		list(&c.SentinelPaths, a.Value)
+		var ps []string
+		if a.Value != "" {
+			ps = append(ps, a.Value)
+		}
+		setList(&c.SentinelPaths, first, ps...)
 	case "RebootSentinel.Command":
 		if a.Value == "" {
 			c.SentinelCommand = nil
