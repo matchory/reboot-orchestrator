@@ -664,3 +664,38 @@ func TestRebootRefusedChecksShutdownState(t *testing.T) {
 		t.Fatalf("calls %q", e.sys.CallLog())
 	}
 }
+
+// hangingShutdownState is a systemd whose shutdown state never answers.
+type hangingShutdownState struct{ *fake.Systemd }
+
+func (s hangingShutdownState) ShuttingDown(ctx context.Context) (bool, error) {
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-time.After(10 * time.Second):
+		return false, errUnbounded
+	}
+}
+
+func TestShutdownStateReadIsBounded(t *testing.T) {
+	defer func(d time.Duration) { shutdownStateTimeout = d }(shutdownStateTimeout)
+	shutdownStateTimeout = 100 * time.Millisecond
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.hook("s.hook", stopHook)
+	fl := &fakeLock{}
+	e.fleet = fl
+	e.sys.RebootErr = errors.New("connection reset")
+	e.wrap = hangingShutdownState{e.sys}
+	r := e.run(Options{})
+	if r.Outcome != Failed || !strings.Contains(r.Reason, "connection reset") || !strings.Contains(r.Reason, "deadline exceeded") {
+		t.Fatalf("got %+v", r)
+	}
+	wantActions(t, e, "run "+drainUnit+" /usr/bin/drain", "stopbatch pg.service", "reboot")
+	if !slices.Equal(fl.calls, []string{"pre-reboot"}) {
+		t.Fatalf("lock calls %v", fl.calls)
+	}
+	if d := e.drainHooks(); !slices.Equal(d, []string{"d.hook"}) {
+		t.Fatalf("drain records %v", d)
+	}
+}

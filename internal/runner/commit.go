@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
@@ -169,7 +170,9 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 		// logind may answer with an error, or not at all, after accepting the
 		// reboot. Undoing then would restart units and release the lock on a
 		// host going down, so only a confirmed "not shutting down" undoes.
-		down, serr := r.Sys.ShuttingDown(context.WithoutCancel(ctx))
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownStateTimeout)
+		down, serr := r.Sys.ShuttingDown(sctx)
+		cancel()
 		switch {
 		case serr != nil:
 			r.Log.Error("keeping the fleet lock, the drains and the stopped units: the reboot may be under way",
@@ -182,6 +185,10 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	}
 	return stop, Report{Rebooting, "rebooting now"}
 }
+
+// shutdownStateTimeout bounds the shutdown-state read after a failed Reboot
+// call; a var so tests can shorten it.
+var shutdownStateTimeout = 30 * time.Second
 
 // restart starts the units the stop batch stopped, even when the run is being
 // cancelled. A start job that never finishes must not hold up the restores,
