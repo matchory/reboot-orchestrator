@@ -22,9 +22,11 @@
 //	ntp                     NTPSynchronized
 //	active p1,p2            ActiveUnits, patterns in the given order
 //
-// A unit missing from Units is "inactive" for Unit and "active" for StopBatch
-// and StartUnitWait. StopUnit and StopBatch set stopped units to "inactive";
-// StartUnitWait stores and returns the scripted state, "active" by default.
+// A unit missing from Units (or with an empty ActiveState) is "active"
+// everywhere. StopUnit and StopBatch set stopped units to "inactive".
+// StartUnitWait and StartUnits set the unit's live state to StartState[name],
+// "active" by default, regardless of its current state; StartUnitWait returns
+// the resulting UnitInfo. StopBatch ignores duplicate names.
 package fake
 
 import (
@@ -48,8 +50,10 @@ type Systemd struct {
 
 	Calls []string
 
-	Wants          map[string][]string
-	Units          map[string]sysd.UnitInfo
+	Wants map[string][]string
+	Units map[string]sysd.UnitInfo
+	// StartState is the scripted state a unit reaches when started; default "active".
+	StartState     map[string]string
 	StopBatchFails bool
 	InhibitorsList []sysd.Inhibitor
 	RebootErr      error
@@ -76,6 +80,13 @@ func (f *Systemd) CallLog() []string {
 }
 
 func (f *Systemd) record(s string) { f.Calls = append(f.Calls, s) }
+
+func (f *Systemd) startState(name string) string {
+	if st := f.StartState[name]; st != "" {
+		return st
+	}
+	return "active"
+}
 
 func (f *Systemd) setState(name, state string) {
 	if f.Units == nil {
@@ -120,11 +131,13 @@ func (f *Systemd) Unit(_ context.Context, name string) (sysd.UnitInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("unit " + name)
-	u, ok := f.Units[name]
-	if !ok {
-		u.ActiveState = "inactive"
+	u := f.Units[name]
+	if u.ActiveState == "" {
+		u.ActiveState = "active"
 	}
 	u.Name = name
+	u.After = slices.Clone(u.After)
+	u.Before = slices.Clone(u.Before)
 	return u, nil
 }
 
@@ -132,12 +145,11 @@ func (f *Systemd) StartUnitWait(_ context.Context, name string) (sysd.UnitInfo, 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("startwait " + name)
-	state := "active"
-	if u, ok := f.Units[name]; ok && u.ActiveState != "" {
-		state = u.ActiveState
-	}
-	f.setState(name, state)
-	return f.Units[name], nil
+	f.setState(name, f.startState(name))
+	u := f.Units[name]
+	u.After = slices.Clone(u.After)
+	u.Before = slices.Clone(u.Before)
+	return u, nil
 }
 
 func (f *Systemd) StopUnit(_ context.Context, name string) error {
@@ -158,7 +170,7 @@ func (f *Systemd) ResetFailed(_ context.Context, name string) error {
 func (f *Systemd) StopBatch(_ context.Context, units []string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	names := slices.Sorted(slices.Values(units))
+	names := slices.Compact(slices.Sorted(slices.Values(units)))
 	f.record("stopbatch " + strings.Join(names, ","))
 	var stopped []string
 	for _, n := range names {
@@ -186,6 +198,7 @@ func (f *Systemd) StartUnits(_ context.Context, units []string) {
 	defer f.mu.Unlock()
 	for _, n := range units {
 		f.record("start " + n)
+		f.setState(n, f.startState(n))
 	}
 }
 

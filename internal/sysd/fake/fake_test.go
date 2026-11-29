@@ -70,6 +70,9 @@ func TestStopBatch(t *testing.T) {
 	if err == nil || !reflect.DeepEqual(stopped, []string{"a"}) {
 		t.Fatalf("failing stopbatch = %v, %v", stopped, err)
 	}
+	if st := f.Units["a"].ActiveState; st != "inactive" {
+		t.Fatalf("returned unit state = %q, want inactive", st)
+	}
 }
 
 func TestStateAccessors(t *testing.T) {
@@ -115,8 +118,11 @@ func TestStateAccessors(t *testing.T) {
 
 func TestUnitLifecycle(t *testing.T) {
 	ctx := context.Background()
-	f := &fake.Systemd{Units: map[string]sysd.UnitInfo{"bad": {ActiveState: "failed", Result: "exit-code"}}}
-	if u, _ := f.Unit(ctx, "none"); u.Name != "none" || u.ActiveState != "inactive" {
+	f := &fake.Systemd{
+		Units:      map[string]sysd.UnitInfo{"bad": {ActiveState: "failed", Result: "exit-code"}},
+		StartState: map[string]string{"bad": "failed"},
+	}
+	if u, _ := f.Unit(ctx, "none"); u.Name != "none" || u.ActiveState != "active" {
 		t.Fatalf("unknown unit = %+v", u)
 	}
 	if u, _ := f.StartUnitWait(ctx, "svc"); u.Name != "svc" || u.ActiveState != "active" {
@@ -150,5 +156,58 @@ func TestConcurrentUse(t *testing.T) {
 	wg.Wait()
 	if n := len(f.CallLog()); n != 20 {
 		t.Fatalf("calls = %d", n)
+	}
+}
+
+func TestStartAfterStopIsActive(t *testing.T) {
+	ctx := context.Background()
+	f := &fake.Systemd{StartState: map[string]string{"bad": "failed"}}
+	_ = f.StopUnit(ctx, "svc")
+	if u, _ := f.StartUnitWait(ctx, "svc"); u.ActiveState != "active" {
+		t.Fatalf("start after stop = %+v", u)
+	}
+	_, _ = f.StopBatch(ctx, []string{"bad"})
+	if u, _ := f.StartUnitWait(ctx, "bad"); u.ActiveState != "failed" {
+		t.Fatalf("scripted start = %+v", u)
+	}
+}
+
+func TestStartUnitsRestoresLiveState(t *testing.T) {
+	ctx := context.Background()
+	f := &fake.Systemd{}
+	if s, _ := f.StopBatch(ctx, []string{"a"}); !reflect.DeepEqual(s, []string{"a"}) {
+		t.Fatalf("first stop = %v", s)
+	}
+	f.StartUnits(ctx, []string{"a"})
+	if u, _ := f.Unit(ctx, "a"); u.ActiveState != "active" {
+		t.Fatalf("after start = %+v", u)
+	}
+	if s, _ := f.StopBatch(ctx, []string{"a"}); !reflect.DeepEqual(s, []string{"a"}) {
+		t.Fatalf("second stop = %v", s)
+	}
+}
+
+func TestStopBatchDedupesAndUnitClonesSlices(t *testing.T) {
+	ctx := context.Background()
+	f := &fake.Systemd{Units: map[string]sysd.UnitInfo{"a": {After: []string{"x"}}}}
+	if s, _ := f.StopBatch(ctx, []string{"a", "a"}); !reflect.DeepEqual(s, []string{"a"}) {
+		t.Fatalf("stopped = %v", s)
+	}
+	if got := f.CallLog(); got[0] != "stopbatch a" {
+		t.Fatalf("call = %q", got[0])
+	}
+	u, _ := f.Unit(ctx, "a")
+	u.After[0] = "mutated"
+	if f.Units["a"].After[0] != "x" {
+		t.Fatal("Unit leaked its After slice")
+	}
+}
+
+func TestUpdateAffectsLaterCalls(t *testing.T) {
+	ctx := context.Background()
+	f := &fake.Systemd{}
+	f.Update(func(f *fake.Systemd) { f.Units = map[string]sysd.UnitInfo{"a": {ActiveState: "inactive"}} })
+	if s, _ := f.StopBatch(ctx, []string{"a"}); len(s) != 0 {
+		t.Fatalf("stopped = %v", s)
 	}
 }
