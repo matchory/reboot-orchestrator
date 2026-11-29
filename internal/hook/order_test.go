@@ -75,3 +75,15 @@ func TestOrderKnownEdgeIgnored(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 }
+
+func TestOrderCycleExcludesDownstreamAndUpstream(t *testing.T) {
+	_, err := Order([]Hook{
+		h("up.hook", nil),
+		h("a.hook", []string{"up.hook", "b.hook"}),
+		h("b.hook", []string{"a.hook"}),
+		h("down.hook", []string{"a.hook"}),
+	}, nil)
+	if err == nil || !strings.HasSuffix(err.Error(), "a.hook, b.hook") || strings.Contains(err.Error(), "down.hook") || strings.Contains(err.Error(), "up.hook") {
+		t.Fatalf("err = %v", err)
+	}
+}

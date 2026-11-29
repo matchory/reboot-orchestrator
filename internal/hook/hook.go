@@ -3,7 +3,9 @@ package hook
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/cmdline"
@@ -86,6 +88,9 @@ func Parse(f *unitfile.File, ceilings map[Phase]time.Duration) (Hook, error) {
 		if !ok {
 			return fail("Unit= is required in phase stop")
 		}
+		if err := validUnitName(u); err != nil {
+			return fail("Unit=%s: %v", u, err)
+		}
 		h.Unit = u
 		return h, nil
 	}
@@ -123,4 +128,13 @@ func Parse(f *unitfile.File, ceilings map[Phase]time.Duration) (Hook, error) {
 	h.User, _ = f.Last(section, "User")
 	h.Group, _ = f.Last(section, "Group")
 	return h, nil
+}
+
+var unitNameRE = regexp.MustCompile(`^[a-zA-Z0-9:_.\\@-]+\.(service|socket|device|mount|automount|swap|target|path|timer|slice|scope)$`)
+
+func validUnitName(u string) error {
+	if len(u) > 255 || !unitNameRE.MatchString(u) || strings.HasPrefix(u, ".") || strings.Contains(u, "@.") {
+		return fmt.Errorf("not a valid unit name (a template needs an instance)")
+	}
+	return nil
 }

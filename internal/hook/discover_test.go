@@ -2,6 +2,8 @@ package hook
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -113,5 +115,29 @@ func TestDiscoverPublic(t *testing.T) {
 	d, err := Discover(paths.Paths{Root: t.TempDir()}, ceilings)
 	if err != nil || len(d.Hooks) != 0 {
 		t.Fatalf("%+v %v", d, err)
+	}
+}
+
+func TestDiscoverPublicWithRoot(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("etc/reboot-orchestrator/hooks/a.hook", good+"ConditionPathExists=/etc/present\n")
+	write("etc/reboot-orchestrator/hooks/b.hook", good+"ConditionPathExists=/etc/absent\n")
+	write("etc/present", "")
+	d, err := Discover(paths.Paths{Root: root}, ceilings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Hooks) != 1 || d.Hooks[0].Name != "a.hook" || len(d.Skipped) != 1 || d.Skipped[0] != "b.hook" {
+		t.Errorf("got %+v", d)
 	}
 }

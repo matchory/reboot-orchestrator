@@ -152,3 +152,16 @@ func TestParseBadExecStart(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestParseStopUnitName(t *testing.T) {
+	for _, u := range []string{"x.service", "a-b@1.socket", "dev-sda1.device", `a\x2db.mount`, "multi-user.target", "x.timer", "x.path", "x.swap", "x.slice", "x.scope", "x.automount"} {
+		if _, err := Parse(load(t, "a.hook", "[Hook]\nPhase=stop\nUnit="+u+"\n"), ceilings); err != nil {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	for _, u := range []string{"x", "x.hook", "x.foo", ".service", "a b.service", "a/b.service", "x@.service", "x$.service", "a\x01.service", strings.Repeat("a", 250) + ".service"} {
+		if _, err := Parse(load(t, "a.hook", "[Hook]\nPhase=stop\nUnit="+u+"\n"), ceilings); err == nil {
+			t.Errorf("%q: want error", u)
+		}
+	}
+}

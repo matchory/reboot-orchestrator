@@ -65,14 +65,35 @@ func Order(hooks []Hook, known map[string]bool) ([]Hook, error) {
 		}
 	}
 	if len(out) < len(byName) {
-		var stuck []string
-		for n := range byName {
-			if indeg[n] > 0 {
-				stuck = append(stuck, n)
-			}
-		}
-		slices.Sort(stuck)
-		return nil, fmt.Errorf("ordering cycle among %s", strings.Join(stuck, ", "))
+		return nil, fmt.Errorf("ordering cycle among %s", strings.Join(onCycle(succ, byName, indeg), ", "))
 	}
 	return out, nil
+}
+
+// onCycle returns the unsorted nodes that can reach themselves, leaving out
+// nodes that are merely upstream or downstream of a cycle.
+func onCycle(succ map[string]map[string]bool, byName map[string]Hook, indeg map[string]int) []string {
+	var cyc []string
+	for n := range byName {
+		if indeg[n] == 0 {
+			continue
+		}
+		seen := map[string]bool{}
+		stack := []string{n}
+		for len(stack) > 0 && !seen[n] {
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for s := range succ[cur] {
+				if indeg[s] > 0 && !seen[s] {
+					seen[s] = true
+					stack = append(stack, s)
+				}
+			}
+		}
+		if seen[n] {
+			cyc = append(cyc, n)
+		}
+	}
+	slices.Sort(cyc)
+	return cyc
 }
