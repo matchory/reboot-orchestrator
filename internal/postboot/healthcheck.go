@@ -60,7 +60,7 @@ func (p *PostBoot) HealthCheck(ctx context.Context) error {
 	return p.releaseLock(ctx, cfg, st)
 }
 
-// check runs §7.4 health check steps 1–3.
+// check runs §7.4 health check steps 1–2.
 func (p *PostBoot) check(ctx context.Context, cfg config.Config, st *state.Store, lastOK int64) error {
 	lastReboot, err := st.LastReboot()
 	if err != nil {
