@@ -188,6 +188,10 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 		return stop, Report{NotRequired, "no reboot required"}
 	}
 
+	if res, rep := pendingGate(rn.st); res != proceed {
+		return res, rep
+	}
+
 	hooks, err := loadHooks(ctx, r.Paths, r.Sys, cfg)
 	if err != nil {
 		return stop, Report{Blocked, "invalid hooks: " + err.Error()}

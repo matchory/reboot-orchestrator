@@ -145,6 +145,8 @@ func (s *Store) SetBootID(id string) error {
 	return writeAtomic(s.path("boot_id"), []byte(id+"\n"))
 }
 
+func (s *Store) ClearBootID() error { return s.remove("boot_id") }
+
 func (s *Store) LockHeld() (since int64, ok bool, err error) { return s.readInt("lock_held") }
 func (s *Store) SetLockHeld(v int64) error                   { return s.setInt("lock_held", v) }
 func (s *Store) ClearLockHeld() error                        { return s.remove("lock_held") }

@@ -64,6 +64,11 @@ func TestStoreRoundTrip(t *testing.T) {
 	if id, err := s.BootID(); err != nil || id != "abc-123" {
 		t.Fatalf("boot id = %q, %v", id, err)
 	}
+	must(t, s.ClearBootID())
+	must(t, s.ClearBootID())
+	if id, err := s.BootID(); err != nil || id != "" {
+		t.Fatalf("boot id after clear = %q, %v", id, err)
+	}
 
 	if _, ok, err := s.LockHeld(); err != nil || ok {
 		t.Fatalf("absent lock = %v, %v", ok, err)

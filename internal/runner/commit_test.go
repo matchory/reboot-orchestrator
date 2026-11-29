@@ -3,6 +3,8 @@ package runner
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/sysd/fake"
 )
@@ -256,6 +259,9 @@ func TestRebootRefusedRestoresEverything(t *testing.T) {
 	if err := st.SetConsecutiveUnsuccessful(2); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SetBootID("previous-boot"); err != nil {
+		t.Fatal(err)
+	}
 	e.sys.RebootErr = errors.New("access denied")
 	want(t, e.run(Options{}), Failed, "reboot refused: access denied")
 	wantActions(t, e,
@@ -267,6 +273,9 @@ func TestRebootRefusedRestoresEverything(t *testing.T) {
 	if e.counter() != 3 {
 		t.Fatalf("counter %d", e.counter())
 	}
+	if v, err := st.BootID(); err != nil || v != "previous-boot" {
+		t.Fatalf("boot id %q %v", v, err)
+	}
 }
 
 func TestRebootRefusedFirstEverClearsLastReboot(t *testing.T) {
@@ -275,6 +284,9 @@ func TestRebootRefusedFirstEverClearsLastReboot(t *testing.T) {
 	want(t, e.run(Options{}), Failed, "reboot refused: access denied")
 	if v, err := e.store().LastReboot(); err != nil || v != 0 {
 		t.Fatalf("last reboot %d %v", v, err)
+	}
+	if v, err := e.store().BootID(); err != nil || v != "" {
+		t.Fatalf("boot id %q %v", v, err)
 	}
 	if e.metric("reboot_orchestrator_last_reboot_timestamp_seconds") != "reboot_orchestrator_last_reboot_timestamp_seconds 0" {
 		t.Fatalf("metric %q", e.metric("reboot_orchestrator_last_reboot_timestamp_seconds"))
@@ -315,7 +327,7 @@ func TestFleetLockBusyRetries(t *testing.T) {
 	fl := &fakeLock{pre: []error{&fleetlock.Error{Status: 500, Kind: "failed_lock"}, nil}}
 	e.fleet = fl
 	want(t, e.run(Options{}), Rebooting, "rebooting now")
-	if !slices.Equal(fl.calls, []string{"pre-reboot", "pre-reboot"}) {
+	if !slices.Equal(fl.calls, []string{"pre-reboot", "steady-state", "pre-reboot"}) {
 		t.Fatalf("lock calls %v", fl.calls)
 	}
 	if !strings.Contains(e.log.String(), `reason="fleet lock: failed_lock"`) {
@@ -369,4 +381,80 @@ func TestMissingBootIDFailsBeforeChanges(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 	wantActions(t, e)
+}
+
+func TestFleetLockTransportErrorReason(t *testing.T) {
+	e := newEnv(t)
+	e.fleet = &fakeLock{pre: []error{&url.Error{Op: "Post", URL: "http://lock.internal:8080/v1/pre-reboot",
+		Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}}}
+	want(t, e.run(Options{IgnoreWindow: true}), Blocked, "temporary failure: fleet lock: connection refused")
+}
+
+func TestRestorePendingBlocks(t *testing.T) {
+	e := newEnv(t)
+	e.hook("a.hook", drainHook)
+	for i, n := range []string{"a.hook", "b.hook"} {
+		if err := e.store().AddDrain(state.DrainRecord{Hook: n, Seq: i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fl := &fakeLock{}
+	e.fleet = fl
+	want(t, e.run(Options{}), Blocked, "restore pending: a.hook, b.hook")
+	wantActions(t, e)
+	if len(fl.calls) != 0 {
+		t.Fatalf("lock calls %v", fl.calls)
+	}
+	e.run(Options{DryRun: true})
+	if !strings.HasSuffix(e.out.String(), "would not reboot: blocked: restore pending: a.hook, b.hook\n") {
+		t.Fatalf("output %q", e.out.String())
+	}
+}
+
+func TestLockHeldFromPreviousRebootBlocks(t *testing.T) {
+	e := newEnv(t)
+	if err := e.store().SetLockHeld(100); err != nil {
+		t.Fatal(err)
+	}
+	fl := &fakeLock{}
+	e.fleet = fl
+	want(t, e.run(Options{}), Blocked, "fleet lock still held from the previous reboot (health check not passed; release-lock to override)")
+	if len(fl.calls) != 0 || len(e.calls("reboot")) != 0 {
+		t.Fatalf("lock calls %v, calls %v", fl.calls, e.sys.CallLog())
+	}
+}
+
+func TestUnreadablePendingStateFails(t *testing.T) {
+	e := newEnv(t)
+	e.write(e.p.StateDir()+"/lock_held", "garbage\n")
+	r := e.run(Options{})
+	if r.Outcome != Failed || !strings.Contains(r.Reason, "fleet lock") {
+		t.Fatalf("got %+v", r)
+	}
+	wantActions(t, e)
+}
+
+func TestCancelBeforeRebootRestores(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.hook("s.hook", stopHook)
+	fl := &fakeLock{}
+	e.fleet = fl
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Cancelled while draining, so the pre-reboot delay is interrupted.
+	e.sys.OnRun = func(s sysd.ExecSpec) (sysd.ExecResult, error) {
+		if s.Unit == drainUnit {
+			cancel()
+		}
+		return sysd.ExecResult{}, nil
+	}
+	want(t, e.runner().Run(ctx, Options{Out: &e.out}), Failed, "interrupted: context canceled")
+	wantActions(t, e, "run "+drainUnit+" /usr/bin/drain", "run "+restoreUnit+" /usr/bin/restore")
+	if !slices.Equal(fl.calls, []string{"pre-reboot", "steady-state"}) {
+		t.Fatalf("lock calls %v", fl.calls)
+	}
+	if d := e.drainHooks(); len(d) != 0 {
+		t.Fatalf("drain records %v", d)
+	}
 }

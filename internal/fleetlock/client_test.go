@@ -60,3 +60,35 @@ func TestUnparsableErrorBody(t *testing.T) {
 		t.Fatalf("err %#v", err)
 	}
 }
+
+func TestRedirectIsError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	}))
+	defer srv.Close()
+	for name, hc := range map[string]*http.Client{"default": nil, "caller's": {}} {
+		err := (&Client{URL: srv.URL, Group: "db", ID: "abc", HTTP: hc}).PreReboot(context.Background())
+		var fe *Error
+		if !errors.As(err, &fe) || fe.Status != http.StatusFound {
+			t.Fatalf("%s client: err %#v", name, err)
+		}
+	}
+}
+
+func TestErrorMessage(t *testing.T) {
+	for _, tc := range []struct {
+		e    Error
+		want string
+	}{
+		{Error{Status: 500, Kind: "failed_lock", Value: "x"}, "HTTP 500: failed_lock: x"},
+		{Error{Status: 500, Kind: "failed_lock"}, "HTTP 500: failed_lock"},
+		{Error{Status: 502}, "HTTP 502"},
+	} {
+		if got := tc.e.Error(); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}

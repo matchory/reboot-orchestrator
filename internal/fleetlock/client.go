@@ -16,7 +16,7 @@ const requestTimeout = 60 * time.Second
 
 type Client struct {
 	URL, Group, ID string
-	HTTP           *http.Client // nil: http.DefaultClient
+	HTTP           *http.Client // nil: a default client; redirects are never followed
 }
 
 // Error is a non-200 answer. Kind and Value come from the JSON error body;
@@ -27,8 +27,11 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	if e.Kind == "" {
+	switch {
+	case e.Kind == "":
 		return fmt.Sprintf("HTTP %d", e.Status)
+	case e.Value == "":
+		return fmt.Sprintf("HTTP %d: %s", e.Status, e.Kind)
 	}
 	return fmt.Sprintf("HTTP %d: %s: %s", e.Status, e.Kind, e.Value)
 }
@@ -57,16 +60,19 @@ func (c *Client) post(ctx context.Context, endpoint string) error {
 	}
 	req.Header.Set("fleet-lock-protocol", "true")
 	req.Header.Set("Content-Type", "application/json")
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
+	var hc http.Client
+	if c.HTTP != nil {
+		hc = *c.HTTP
 	}
+	// A redirect answered with 200 elsewhere is not this server granting the lock.
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		return nil
 	}
 	e := &Error{Status: resp.StatusCode}

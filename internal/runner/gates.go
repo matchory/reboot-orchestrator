@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
+	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/window"
 )
@@ -91,6 +93,30 @@ func (r *Runner) sentinelRun(cfg config.Config) func(context.Context, []string) 
 		}
 		return res.ExitCode, nil
 	}
+}
+
+// pendingGate blocks while the previous reboot is unfinished, so a run never
+// takes over or releases what that reboot still holds.
+func pendingGate(st *state.Store) (stepResult, Report) {
+	drains, err := st.Drains()
+	if err != nil {
+		return stop, Report{Failed, "reading drain records: " + err.Error()}
+	}
+	if len(drains) > 0 {
+		names := make([]string, len(drains))
+		for i, d := range drains {
+			names[i] = d.Hook
+		}
+		return stop, Report{Blocked, "restore pending: " + strings.Join(names, ", ")}
+	}
+	_, held, err := st.LockHeld()
+	if err != nil {
+		return stop, Report{Failed, "reading fleet lock record: " + err.Error()}
+	}
+	if held {
+		return stop, Report{Blocked, "fleet lock still held from the previous reboot (health check not passed; release-lock to override)"}
+	}
+	return proceed, Report{}
 }
 
 func (r *Runner) inhibitorGate(ctx context.Context) (stepResult, Report) {

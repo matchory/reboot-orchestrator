@@ -32,6 +32,10 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	if err != nil {
 		prevCounter = 0 // as updateCounter does
 	}
+	prevBootID, err := st.BootID()
+	if err != nil {
+		return stop, Report{Failed, "reading recorded boot id: " + err.Error()}
+	}
 
 	var undo []func(context.Context)
 	// The undo must finish even when the run is being cancelled.
@@ -44,6 +48,10 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 
 	if r.FleetLock != nil {
 		if err := r.FleetLock.PreReboot(ctx); err != nil {
+			// A lost answer may have left the lock taken; releasing one not held is harmless.
+			if err := r.FleetLock.SteadyState(context.WithoutCancel(ctx)); err != nil {
+				r.log().Error("releasing fleet lock after a failed acquire", "err", err)
+			}
 			return tempFail, Report{Blocked, "fleet lock: " + lockReason(err)}
 		}
 		undo = append(undo, func(ctx context.Context) { r.releaseLock(ctx, st) })
@@ -87,7 +95,7 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	}
 
 	refuse := func(reason string) (stepResult, Report) {
-		r.undoRebootRecords(st, prevReboot, prevCounter)
+		r.undoRebootRecords(st, prevReboot, prevCounter, prevBootID)
 		r.Sys.StartUnits(context.WithoutCancel(ctx), stopped)
 		abort()
 		return stop, Report{Failed, reason}
@@ -101,7 +109,6 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	if err := st.SetConsecutiveUnsuccessful(0); err != nil {
 		return refuse("resetting unsuccessful runs counter: " + err.Error())
 	}
-	r.writeMetrics(cfg, st, Report{Rebooting, "rebooting now"})
 	inhibitors, err := r.Sys.Inhibitors(ctx)
 	if err != nil {
 		return refuse("reboot refused: listing shutdown inhibitors: " + err.Error())
@@ -111,6 +118,7 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 			return refuse(fmt.Sprintf("reboot refused: inhibitor %s: %s", i.Who, i.Why))
 		}
 	}
+	r.writeMetrics(cfg, st, Report{Rebooting, "rebooting now"})
 	if err := r.Sys.Reboot(ctx); err != nil {
 		return refuse("reboot refused: " + err.Error())
 	}
@@ -173,8 +181,16 @@ func (r *Runner) releaseLock(ctx context.Context, st *state.Store) {
 	}
 }
 
-func (r *Runner) undoRebootRecords(st *state.Store, prevReboot int64, prevCounter int) {
+func (r *Runner) undoRebootRecords(st *state.Store, prevReboot int64, prevCounter int, prevBootID string) {
 	var err error
+	if prevBootID == "" {
+		err = st.ClearBootID()
+	} else {
+		err = st.SetBootID(prevBootID)
+	}
+	if err != nil {
+		r.log().Error("restoring recorded boot id", "err", err)
+	}
 	if prevReboot == 0 {
 		err = st.ClearLastReboot()
 	} else {
@@ -200,9 +216,13 @@ func (r *Runner) currentBootID() (string, error) {
 	return id, nil
 }
 
+// lockReason keeps URLs out of the reason, which becomes a metric label.
 func lockReason(err error) string {
 	var fe *fleetlock.Error
 	if !errors.As(err, &fe) {
+		for inner := errors.Unwrap(err); inner != nil; inner = errors.Unwrap(err) {
+			err = inner
+		}
 		return err.Error()
 	}
 	if fe.Kind != "" {
