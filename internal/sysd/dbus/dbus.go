@@ -378,7 +378,8 @@ func (s *systemd) Inhibitors(ctx context.Context) ([]sysd.Inhibitor, error) {
 const sdLogindRootCheckInhibitors = uint64(1) << 0
 
 func (s *systemd) Reboot(ctx context.Context) error {
-	// systemd < 257 lets root past root-held inhibitors anyway; there the runner's Inhibitors() re-check guards.
+	// systemd < 257 lets root past root-held inhibitors anyway; there the
+	// runner's Inhibitors() re-check guards.
 	err := s.logind().CallWithContext(ctx, "org.freedesktop.login1.Manager.RebootWithFlags", 0, sdLogindRootCheckInhibitors).Err
 	var derr godbus.Error
 	if errors.As(err, &derr) && derr.Name == "org.freedesktop.DBus.Error.UnknownMethod" {

@@ -216,8 +216,8 @@ func TestStartUnitWait(t *testing.T) {
 		t.Fatalf("got %+v, %v", u, err)
 	}
 
-	unit(t, "orphan.service", "[Unit]\nRequires=no-such-unit.service\nAfter=no-such-unit.service\n[Service]\nType=oneshot\nExecStart=/bin/true\n")
-	if _, err := s.StartUnitWait(context.Background(), "orphan.service"); err == nil || strings.Contains(err.Error(), "job ") {
+	unit(t, "requires-missing.service", "[Unit]\nRequires=no-such-unit.service\nAfter=no-such-unit.service\n[Service]\nType=oneshot\nExecStart=/bin/true\n")
+	if _, err := s.StartUnitWait(context.Background(), "requires-missing.service"); err == nil || strings.Contains(err.Error(), "job ") {
 		t.Fatalf("enqueue error: got %v", err)
 	}
 
@@ -247,6 +247,9 @@ func TestRebootRefusedWhileInhibited(t *testing.T) {
 	// Before 257 logind ignores inhibitors held by the caller's own uid, so a
 	// root-held one cannot be refused there; the runner's own check guards.
 	fields := strings.Fields(sh(t, "systemctl --version"))
+	if len(fields) < 2 {
+		t.Fatalf("unexpected systemctl --version output: %q", fields)
+	}
 	if v, err := strconv.Atoi(fields[1]); err != nil || v < 257 {
 		t.Skipf("systemd %s: logind lets root past its own block inhibitors before 257", fields[1])
 	}

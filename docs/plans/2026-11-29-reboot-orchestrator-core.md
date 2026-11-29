@@ -387,7 +387,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 - Create: `cmd/reboot-orchestrator/main.go`, `cmd/reboot-orchestrator/commands.go`, `cmd/reboot-orchestrator/main_test.go`
 
 **Interfaces:**
-- Consumes: everything above; `sysd/dbus.New(ctx) (sysd.Systemd, error)` from Task 12 (until then the test injects the fake through `var newSystemd = …`).
+- Consumes: everything above; `sysd/dbus.New(ctx, log) (sysd.Systemd, error)` from Task 12 (until then the test injects the fake through `var newSystemd = …`).
 - Produces: `func main()`; dispatch: `filepath.Base(os.Args[0]) == "reboot-orchestrator-generator"` ⇒ `generator.Generate(paths.Paths{}, os.Args[1])`; else subcommands of §7.8, each `func cmdX(ctx context.Context, env *cliEnv, args []string) int`:
   - `run [--dry-run] [--ignore-maintenance-window]` → exit 1 iff `Failed`.
   - `restore`, `health-check` → exit 1 on error.
@@ -417,7 +417,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 
 **Interfaces:**
 - Consumes: `sysd.Systemd`.
-- Produces: `func New(ctx context.Context) (sysd.Systemd, error)` using go-systemd `dbus.NewSystemConnectionContext` for systemd and godbus for logind (`org.freedesktop.login1.Manager.ListInhibitors`, `.Reboot(false)`) and timedate1 (`NTPSynchronized`).
+- Produces: `func New(ctx context.Context, log *slog.Logger) (sysd.Systemd, error)` using go-systemd `dbus.NewSystemConnectionContext` for systemd and godbus for logind (`org.freedesktop.login1.Manager.ListInhibitors`, `.Reboot(false)`) and timedate1 (`NTPSynchronized`).
   - `RunTransient`: `StartTransientUnitContext(name, "fail", props, ch)` with `Type=oneshot`, `ExecStartEx` = `[(argv[0], argv, ["no-env-expand"])]`, `TimeoutStartUSec`, `CollectMode=inactive-or-failed`, `Environment`, `EnvironmentFiles`, `User`, `Group`, `StateDirectory`; wait for job and unit to leave `activating`; exit code from `ExecMainStatus`; `Result=="timeout"` ⇒ `TimedOut`. Fall back to `ExecStart` plus `$$`-escaping of `$` if `ExecStartEx` is rejected (systemd < 247 only; not expected on targets, keep the fallback tiny).
   - `StopBatch`: one transient oneshot `reboot-orchestrator-stop-batch.service` (`ExecStart=/bin/true`, `Conflicts=` and `After=` on every unit) started in mode `replace`, whose start job pulls stop jobs for all conflicting units into one transaction and ends once they have all stopped; wait; `stopped` = units active before and `inactive`/`failed` after; any still `active`/`deactivating` ⇒ error.
   - Containers: systemd as PID 1 (`--privileged`, `--cgroupns=host`, tmpfs `/run`), the binary and units installed from the build.
