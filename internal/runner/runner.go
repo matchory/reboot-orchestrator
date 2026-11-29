@@ -151,7 +151,7 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 		}
 	}
 
-	res, err := sentinel.Check(ctx, r.Paths, cfg.SentinelPaths, cfg.SentinelCommand, SentinelRun(r.Sys, cfg, "reboot-orchestrator-sentinel.service"))
+	res, err := sentinel.Check(ctx, r.Paths, cfg.SentinelPaths, cfg.SentinelCommand, SentinelRun(r.Sys, cfg, sysd.SentinelUnit))
 	if err != nil {
 		return stop, Report{Failed, "reboot sentinel: " + err.Error()}
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/metrics"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/state"
+	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
 const (
@@ -175,7 +176,7 @@ func (p *PostBoot) runHealth(ctx context.Context, x hookexec.Exec, cfg config.Co
 // their phase judges. Our installed units, such as the restore service, count.
 func ownTransient(unit string) bool {
 	switch unit {
-	case "reboot-orchestrator-sentinel.service", "reboot-orchestrator-sentinel-metrics.service", "reboot-orchestrator-stop-batch.service":
+	case sysd.SentinelUnit, sysd.SentinelMetricsUnit, sysd.StopBatchUnit:
 		return true
 	}
 	for _, ph := range []hook.Phase{hook.Precondition, hook.Drain, hook.Health} {

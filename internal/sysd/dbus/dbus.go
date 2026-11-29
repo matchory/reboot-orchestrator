@@ -17,8 +17,6 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
-const stopBatchUnit = "reboot-orchestrator-stop-batch.service"
-
 type systemd struct {
 	bus  *godbus.Conn
 	conn *sd.Conn
@@ -299,7 +297,7 @@ func (s *systemd) StopBatch(ctx context.Context, units []string) ([]string, erro
 		prop("CollectMode", "inactive-or-failed"),
 	}
 	ch := make(chan string, 1)
-	if _, err := s.conn.StartTransientUnitContext(ctx, stopBatchUnit, "replace", props, ch); err != nil {
+	if _, err := s.conn.StartTransientUnitContext(ctx, sysd.StopBatchUnit, "replace", props, ch); err != nil {
 		return active, fmt.Errorf("stop batch: %w", err)
 	}
 	r, err := wait(ctx, ch)

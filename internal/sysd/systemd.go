@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+// The fixed transient units; hook commands get theirs from
+// hook.TransientUnitName.
+const (
+	SentinelUnit        = "reboot-orchestrator-sentinel.service"
+	SentinelMetricsUnit = "reboot-orchestrator-sentinel-metrics.service"
+	StopBatchUnit       = "reboot-orchestrator-stop-batch.service"
+)
+
 type ExecSpec struct {
 	Unit            string
 	Argv            []string

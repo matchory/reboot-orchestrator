@@ -19,6 +19,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/sentinel"
+	"github.com/matchory/reboot-orchestrator/internal/sysd"
 	"github.com/matchory/reboot-orchestrator/internal/unitfile"
 	"github.com/matchory/reboot-orchestrator/internal/window"
 )
@@ -323,7 +324,7 @@ func cmdMetrics(ctx context.Context, env *cliEnv, args []string) int {
 		}
 		return metrics.WriteTextfile(dir, statusMetricsFile, fams)
 	}
-	res, err := sentinel.Check(ctx, env.Paths, cfg.SentinelPaths, cfg.SentinelCommand, runner.SentinelRun(sys, cfg, "reboot-orchestrator-sentinel-metrics.service"))
+	res, err := sentinel.Check(ctx, env.Paths, cfg.SentinelPaths, cfg.SentinelCommand, runner.SentinelRun(sys, cfg, sysd.SentinelMetricsUnit))
 	if err != nil {
 		// The reboot_required gauges are left out rather than guessed, but
 		// enabled and paused still say something true.
