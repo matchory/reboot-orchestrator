@@ -1,0 +1,146 @@
+// Command reboot-orchestrator reboots systemd hosts safely; it is also the
+// systemd generator of the maintenance-window timer.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/coreos/go-systemd/v22/journal"
+
+	"github.com/matchory/reboot-orchestrator/internal/clock"
+	"github.com/matchory/reboot-orchestrator/internal/generator"
+	"github.com/matchory/reboot-orchestrator/internal/paths"
+	"github.com/matchory/reboot-orchestrator/internal/runner"
+	"github.com/matchory/reboot-orchestrator/internal/sysd"
+)
+
+// newSystemd is replaced by the D-Bus implementation.
+var newSystemd = func(ctx context.Context) (sysd.Systemd, error) {
+	return nil, errors.New("systemd connection not implemented")
+}
+
+// cliEnv is everything a command touches outside its arguments, so tests can
+// swap it.
+type cliEnv struct {
+	Paths      paths.Paths
+	Clock      clock.Clock
+	NewSystemd func(ctx context.Context) (sysd.Systemd, error)
+	Getenv     func(string) string
+	Stdout     io.Writer
+	Stderr     io.Writer
+}
+
+const usage = `usage: reboot-orchestrator <command> [args]
+
+commands:
+  run [--dry-run] [--ignore-maintenance-window]
+  restore
+  health-check
+  status
+  pause --reason <text>
+  unpause
+  release-lock
+  verify [path...]
+  cat <hook>
+  metrics
+  defer-while-active <glob>...
+`
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	env := &cliEnv{
+		Paths:      paths.Paths{},
+		Clock:      clock.Real{},
+		NewSystemd: newSystemd,
+		Getenv:     os.Getenv,
+		Stdout:     os.Stdout,
+		Stderr:     os.Stderr,
+	}
+	code := dispatch(ctx, env, os.Args)
+	stop()
+	os.Exit(code)
+}
+
+func dispatch(ctx context.Context, env *cliEnv, argv []string) int {
+	if filepath.Base(argv[0]) == "reboot-orchestrator-generator" {
+		if len(argv) < 2 {
+			fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator-generator <normal-dir> [early-dir late-dir]")
+			return 2
+		}
+		if err := generator.Generate(env.Paths, argv[1]); err != nil {
+			return 1
+		}
+		return 0
+	}
+	if len(argv) < 2 {
+		fmt.Fprint(env.Stderr, usage)
+		return 2
+	}
+	cmds := map[string]func(context.Context, *cliEnv, []string) int{
+		"run":                cmdRun,
+		"restore":            cmdRestore,
+		"health-check":       cmdHealthCheck,
+		"status":             cmdStatus,
+		"pause":              cmdPause,
+		"unpause":            cmdUnpause,
+		"release-lock":       cmdReleaseLock,
+		"verify":             cmdVerify,
+		"cat":                cmdCat,
+		"metrics":            cmdMetrics,
+		"defer-while-active": cmdDeferWhileActive,
+	}
+	cmd, ok := cmds[argv[1]]
+	if !ok {
+		fmt.Fprintf(env.Stderr, "reboot-orchestrator: unknown command %q\n%s", argv[1], usage)
+		return 2
+	}
+	return cmd(ctx, env, argv[2:])
+}
+
+// parseFlags returns the exit code to stop with, or -1 to carry on.
+func parseFlags(env *cliEnv, name string, args []string, define func(*flag.FlagSet)) (*flag.FlagSet, int) {
+	fs := flag.NewFlagSet("reboot-orchestrator "+name, flag.ContinueOnError)
+	fs.SetOutput(env.Stderr)
+	define(fs)
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return fs, 0
+		}
+		return fs, 2
+	}
+	return fs, -1
+}
+
+func (e *cliEnv) logger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(e.Stderr, nil))
+}
+
+// summary logs the run's outcome as one record. Under journald it goes through
+// the native protocol so the fields are indexed.
+func (e *cliEnv) summary(rep runner.Report) {
+	msg := fmt.Sprintf("run finished: %s: %s", rep.Outcome, rep.Reason)
+	if e.Getenv("JOURNAL_STREAM") != "" && journal.Enabled() {
+		pri := journal.PriInfo
+		if rep.Outcome == runner.Failed {
+			pri = journal.PriErr
+		}
+		err := journal.Send(msg, pri, map[string]string{
+			"REBOOT_ORCHESTRATOR_OUTCOME": string(rep.Outcome),
+			"REBOOT_ORCHESTRATOR_REASON":  strings.ReplaceAll(rep.Reason, "\x00", ""),
+		})
+		if err == nil {
+			return
+		}
+	}
+	e.logger().Info(msg, "REBOOT_ORCHESTRATOR_OUTCOME", string(rep.Outcome), "REBOOT_ORCHESTRATOR_REASON", rep.Reason)
+}
