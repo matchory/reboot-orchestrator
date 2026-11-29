@@ -58,13 +58,13 @@ commands:
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	env := &cliEnv{
-		Paths:      paths.Paths{},
-		Clock:      clock.Real{},
-		NewSystemd: sysdbus.New,
-		Getenv:     os.Getenv,
-		Stdout:     os.Stdout,
-		Stderr:     os.Stderr,
+		Paths:  paths.Paths{},
+		Clock:  clock.Real{},
+		Getenv: os.Getenv,
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
 	}
+	env.NewSystemd = func(ctx context.Context) (sysd.Systemd, error) { return sysdbus.New(ctx, env.logger()) }
 	if journal.Enabled() {
 		env.JournalSend = func(msg string, fields map[string]string, failed bool) error {
 			pri := journal.PriInfo

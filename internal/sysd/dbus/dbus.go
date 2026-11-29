@@ -22,23 +22,29 @@ const stopBatchUnit = "reboot-orchestrator-stop-batch.service"
 type systemd struct {
 	bus  *godbus.Conn
 	conn *sd.Conn
+	log  *slog.Logger
 }
 
-// New connects to the system bus. The connection lives until the process
-// exits, not until ctx ends: cleanup after a cancelled run still needs it.
-func New(context.Context) (sysd.Systemd, error) {
+// New connects to the system bus, logging to log (nil discards).
+//
+// It deliberately shares one godbus connection, not
+// NewSystemConnectionContext: that would close the bus when ctx (the signal
+// context) ends, while cleanup after a cancelled run still needs it; and Unref
+// must come from the connection that took the AddRef.
+func New(_ context.Context, log *slog.Logger) (sysd.Systemd, error) {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
 	bus, err := godbus.ConnectSystemBus()
 	if err != nil {
 		return nil, fmt.Errorf("connecting to the system bus: %w", err)
 	}
-	// One connection for calls and signals, so Unref comes from the bus name
-	// that took the AddRef.
 	conn, err := sd.NewConnection(func() (*godbus.Conn, error) { return bus, nil })
 	if err != nil {
 		bus.Close()
 		return nil, fmt.Errorf("connecting to systemd: %w", err)
 	}
-	return &systemd{bus: bus, conn: conn}, nil
+	return &systemd{bus: bus, conn: conn, log: log}, nil
 }
 
 type execStartEx struct {
@@ -112,20 +118,29 @@ func (s *systemd) RunTransient(ctx context.Context, spec sysd.ExecSpec) (sysd.Ex
 	}
 	defer s.unref(spec.Unit)
 
-	if _, err := wait(ctx, ch); err != nil {
+	job, err := wait(ctx, ch)
+	if err != nil {
 		s.stopAndWait(spec.Unit)
 		return sysd.ExecResult{}, err
+	}
+	// "failed" means the command ran and failed; anything else (canceled,
+	// dependency, …) means it may never have run.
+	if job != "done" && job != "failed" {
+		return sysd.ExecResult{}, fmt.Errorf("%s: job %s", spec.Unit, job)
 	}
 	var svc map[string]any
 	for {
 		unit, err := s.conn.GetUnitPropertiesContext(ctx, spec.Unit)
+		if err == nil && !slices.Contains([]string{"activating", "deactivating"}, str(unit["ActiveState"])) {
+			svc, err = s.conn.GetUnitTypePropertiesContext(ctx, spec.Unit, "Service")
+		}
 		if err != nil {
+			if ctx.Err() != nil {
+				s.stopAndWait(spec.Unit)
+			}
 			return sysd.ExecResult{}, err
 		}
-		if st := str(unit["ActiveState"]); st != "activating" && st != "deactivating" {
-			if svc, err = s.conn.GetUnitTypePropertiesContext(ctx, spec.Unit, "Service"); err != nil {
-				return sysd.ExecResult{}, err
-			}
+		if svc != nil {
 			break
 		}
 		select {
@@ -138,7 +153,7 @@ func (s *systemd) RunTransient(ctx context.Context, spec sysd.ExecSpec) (sysd.Ex
 	result := str(svc["Result"])
 	res := sysd.ExecResult{ExitCode: int(i32(svc["ExecMainStatus"])), TimedOut: result == "timeout"}
 	if result != "success" && res.ExitCode == 0 && !res.TimedOut {
-		// It never ran, or ended without an exit status: not a pass.
+		// It failed without an exit status (say Result=resources): not a pass.
 		return sysd.ExecResult{}, fmt.Errorf("%s: result %s", spec.Unit, result)
 	}
 	return res, nil
@@ -148,15 +163,17 @@ func (s *systemd) unref(name string) {
 	path := godbus.ObjectPath("/org/freedesktop/systemd1/unit/" + sd.PathBusEscape(name))
 	err := s.bus.Object("org.freedesktop.systemd1", path).Call("org.freedesktop.systemd1.Unit.Unref", 0).Err
 	if err != nil {
-		slog.Default().Error("releasing transient unit", "unit", name, "err", err)
+		s.log.Error("releasing transient unit", "unit", name, "err", err)
 	}
 }
 
-// stopAndWait stops the unit regardless of the caller's context.
+// stopAndWait stops the unit regardless of the caller's context. The wait is
+// bounded by the unit's TimeoutStopSec= (DefaultTimeoutStopSec= for our
+// transient units), after which systemd kills it and the stop job ends.
 func (s *systemd) stopAndWait(name string) {
 	ch := make(chan string, 1)
 	if _, err := s.conn.StopUnitContext(context.Background(), name, "replace", ch); err != nil {
-		slog.Default().Error("stopping unit", "unit", name, "err", err)
+		s.log.Error("stopping unit", "unit", name, "err", err)
 		return
 	}
 	<-ch
@@ -206,7 +223,7 @@ func (s *systemd) Unit(ctx context.Context, name string) (sysd.UnitInfo, error) 
 	u.Result = str(svc["Result"])
 	u.ExecMainStatus = int(i32(svc["ExecMainStatus"]))
 	u.RemainAfterExit = boolean(svc["RemainAfterExit"])
-	if u.User = str(svc["User"]); u.User == "root" {
+	if u.User = str(svc["User"]); u.User == "root" || u.User == "0" {
 		u.User = ""
 	}
 	return u, nil
@@ -311,7 +328,7 @@ func (s *systemd) StopBatch(ctx context.Context, units []string) ([]string, erro
 func (s *systemd) StartUnits(ctx context.Context, units []string) {
 	for _, u := range units {
 		if _, err := s.conn.StartUnitContext(ctx, u, "replace", nil); err != nil {
-			slog.Default().Error("starting unit", "unit", u, "err", err)
+			s.log.Error("starting unit", "unit", u, "err", err)
 		}
 	}
 }
@@ -356,8 +373,18 @@ func (s *systemd) Inhibitors(ctx context.Context) ([]sysd.Inhibitor, error) {
 	return out, nil
 }
 
+// sdLogindRootCheckInhibitors makes logind refuse root too while a block
+// inhibitor is held.
+const sdLogindRootCheckInhibitors = uint64(1) << 0
+
 func (s *systemd) Reboot(ctx context.Context) error {
-	return s.logind().CallWithContext(ctx, "org.freedesktop.login1.Manager.Reboot", 0, false).Err
+	// systemd < 257 lets root past root-held inhibitors anyway; there the runner's Inhibitors() re-check guards.
+	err := s.logind().CallWithContext(ctx, "org.freedesktop.login1.Manager.RebootWithFlags", 0, sdLogindRootCheckInhibitors).Err
+	var derr godbus.Error
+	if errors.As(err, &derr) && derr.Name == "org.freedesktop.DBus.Error.UnknownMethod" {
+		return s.logind().CallWithContext(ctx, "org.freedesktop.login1.Manager.Reboot", 0, false).Err
+	}
+	return err
 }
 
 func (s *systemd) NTPSynchronized(ctx context.Context) (bool, error) {

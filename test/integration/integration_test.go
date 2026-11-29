@@ -29,7 +29,7 @@ const (
 
 func newSys(t *testing.T) sysd.Systemd {
 	t.Helper()
-	s, err := sysdbus.New(context.Background())
+	s, err := sysdbus.New(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,8 +217,47 @@ func TestStartUnitWait(t *testing.T) {
 	}
 
 	unit(t, "orphan.service", "[Unit]\nRequires=no-such-unit.service\nAfter=no-such-unit.service\n[Service]\nType=oneshot\nExecStart=/bin/true\n")
-	if _, err := s.StartUnitWait(context.Background(), "orphan.service"); err == nil {
-		t.Fatal("dependency job result: no error")
+	if _, err := s.StartUnitWait(context.Background(), "orphan.service"); err == nil || strings.Contains(err.Error(), "job ") {
+		t.Fatalf("enqueue error: got %v", err)
+	}
+
+	unit(t, "broken-dep.service", "[Service]\nType=oneshot\nExecStart=/bin/false\n")
+	unit(t, "needs-dep.service", "[Unit]\nRequires=broken-dep.service\nAfter=broken-dep.service\n[Service]\nType=oneshot\nExecStart=/bin/true\n")
+	if _, err := s.StartUnitWait(context.Background(), "needs-dep.service"); err == nil || !strings.Contains(err.Error(), "job dependency") {
+		t.Fatalf("dependency job result: got %v", err)
+	}
+}
+
+func TestTransientJobCanceled(t *testing.T) {
+	const name = "reboot-orchestrator-test-queued.service"
+	// The transient's start job waits behind slow's, so stopping it cancels the job before ExecStart.
+	unit(t, "slow.service", "[Unit]\nBefore="+name+"\n[Service]\nType=oneshot\nExecStart=/bin/sleep 3\n")
+	sh(t, "systemctl start --no-block slow.service")
+	go func() {
+		time.Sleep(time.Second)
+		exec.Command("systemctl", "stop", name).Run()
+	}()
+	res, err := newSys(t).RunTransient(context.Background(), sysd.ExecSpec{Unit: name, Argv: []string{"/bin/true"}, Timeout: 30 * time.Second})
+	if err == nil || !strings.Contains(err.Error(), "job canceled") {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+}
+
+func TestRebootRefusedWhileInhibited(t *testing.T) {
+	// Before 257 logind ignores inhibitors held by the caller's own uid, so a
+	// root-held one cannot be refused there; the runner's own check guards.
+	fields := strings.Fields(sh(t, "systemctl --version"))
+	if v, err := strconv.Atoi(fields[1]); err != nil || v < 257 {
+		t.Skipf("systemd %s: logind lets root past its own block inhibitors before 257", fields[1])
+	}
+	cmd := exec.Command("systemd-inhibit", "--what=shutdown", "--mode=block", "--who=itest", "--why=reboot test", "sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	sh(t, "for i in $(seq 50); do systemd-inhibit --list --no-legend | grep -q itest && exit 0; sleep 0.1; done; exit 1")
+	if err := newSys(t).Reboot(context.Background()); err == nil {
+		t.Fatal("reboot not refused")
 	}
 }
 

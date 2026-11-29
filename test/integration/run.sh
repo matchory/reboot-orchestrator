@@ -30,7 +30,13 @@ for d in $distros; do
 		case $state in running | degraded) break ;; esac
 		sleep 1
 	done
-	echo "system $state"
+	case $state in
+	running | degraded) echo "system $state" ;;
+	*)
+		echo "systemd did not boot: ${state:-unreachable}" >&2
+		exit 1
+		;;
+	esac
 	docker cp "$out/reboot-orchestrator" "$ct:/usr/bin/reboot-orchestrator"
 	docker cp "$out/integration.test" "$ct:/integration.test"
 	docker exec "$ct" /integration.test -test.v -test.timeout 5m

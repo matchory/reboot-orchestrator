@@ -175,7 +175,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
   - `type UnitInfo struct { Name, Type, ActiveState, Result string; After, Before []string; ExecMainStatus int }`
   - `type Inhibitor struct { What, Who, Why, Mode string }`
   - `type Systemd interface {`
-    - `RunTransient(ctx context.Context, s ExecSpec) (ExecResult, error)` — oneshot, `RuntimeMaxSec=Timeout`, `CollectMode=inactive-or-failed`, `ExecStartEx` with flag `no-env-expand`, waits for exit.
+    - `RunTransient(ctx context.Context, s ExecSpec) (ExecResult, error)` — oneshot, `TimeoutStartSec=Timeout`, `CollectMode=inactive-or-failed`, `ExecStartEx` with flag `no-env-expand`, waits for exit.
     - `TargetWants(ctx context.Context, target string) ([]string, error)`
     - `Unit(ctx context.Context, name string) (UnitInfo, error)`
     - `StartUnitWait(ctx context.Context, name string) (UnitInfo, error)` — starts, waits for the job, returns the unit's state after it.
@@ -418,8 +418,8 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 **Interfaces:**
 - Consumes: `sysd.Systemd`.
 - Produces: `func New(ctx context.Context) (sysd.Systemd, error)` using go-systemd `dbus.NewSystemConnectionContext` for systemd and godbus for logind (`org.freedesktop.login1.Manager.ListInhibitors`, `.Reboot(false)`) and timedate1 (`NTPSynchronized`).
-  - `RunTransient`: `StartTransientUnitContext(name, "fail", props, ch)` with `Type=oneshot`, `ExecStartEx` = `[(argv[0], argv, ["no-env-expand"])]`, `RuntimeMaxUSec`, `CollectMode=inactive-or-failed`, `Environment`, `EnvironmentFiles`, `User`, `Group`, `StateDirectory`; wait for job and unit to leave `activating`; exit code from `ExecMainStatus`; `Result=="timeout"` ⇒ `TimedOut`. Fall back to `ExecStart` plus `$$`-escaping of `$` if `ExecStartEx` is rejected (systemd < 247 only; not expected on targets, keep the fallback tiny).
-  - `StopBatch`: one transient oneshot `reboot-orchestrator-stop-batch.service` (`ExecStart=/bin/true`, `Conflicts=` and `After=` none) started in mode `replace`, whose start job pulls stop jobs for all conflicting units into one transaction; wait; `stopped` = units active before and `inactive`/`failed` after; any still `active`/`deactivating` ⇒ error.
+  - `RunTransient`: `StartTransientUnitContext(name, "fail", props, ch)` with `Type=oneshot`, `ExecStartEx` = `[(argv[0], argv, ["no-env-expand"])]`, `TimeoutStartUSec`, `CollectMode=inactive-or-failed`, `Environment`, `EnvironmentFiles`, `User`, `Group`, `StateDirectory`; wait for job and unit to leave `activating`; exit code from `ExecMainStatus`; `Result=="timeout"` ⇒ `TimedOut`. Fall back to `ExecStart` plus `$$`-escaping of `$` if `ExecStartEx` is rejected (systemd < 247 only; not expected on targets, keep the fallback tiny).
+  - `StopBatch`: one transient oneshot `reboot-orchestrator-stop-batch.service` (`ExecStart=/bin/true`, `Conflicts=` and `After=` on every unit) started in mode `replace`, whose start job pulls stop jobs for all conflicting units into one transaction and ends once they have all stopped; wait; `stopped` = units active before and `inactive`/`failed` after; any still `active`/`deactivating` ⇒ error.
   - Containers: systemd as PID 1 (`--privileged`, `--cgroupns=host`, tmpfs `/run`), the binary and units installed from the build.
 
 - [ ] **Step 1: Write the failing integration tests** (run in each container, via `go test -tags integration ./test/integration/`):
@@ -428,7 +428,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
   - `TestTransientTimeoutKills` — `sleep 60` with `TimeoutSec=2s` ⇒ `TimedOut`, no process left (`pgrep`).
   - `TestNoFailedUnitsLeft` — after a hook exits 3, `systemctl --failed` lists no `reboot-orchestrator-*` unit.
   - `TestStopBatchOrdersByAfter` — units `a.service` and `b.service` (`After=a.service`), each logging its stop time ⇒ b stops before a.
-  - `TestStopBatchFailureReported` — a unit whose `ExecStop` hangs past `TimeoutStopSec=1s` counts as stopped (killed), a unit with `RefuseManualStop=yes` ⇒ error.
+  - `TestStopBatchFailureReported` — a unit whose `ExecStop` hangs past `TimeoutStopSec=1s` counts as stopped (killed); a unit whose `ExecStop` never ends (`TimeoutStopSec=infinity`), stopped under a ctx deadline ⇒ error, and it is reported as stopped.
   - `TestTargetWantsAndOneshot` — enable a oneshot `WantedBy=reboot-orchestrator-precondition.target` ⇒ `TargetWants` lists it, `Unit().Type=="oneshot"`.
   - `TestInhibitorDetected` — `systemd-inhibit --what=shutdown --mode=block sleep 30 &` ⇒ `Inhibitors` returns a blocking one.
   - `TestNodeIDMatchesSystemd` — `fleetlock.NodeID(/etc/machine-id)` equals `systemd-id128 machine-id --app-specific=a3f1c27e5b8d4e09b6c1d2e3f4a5b6c7` with dashes removed.
