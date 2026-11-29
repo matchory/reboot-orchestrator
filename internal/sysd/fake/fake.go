@@ -19,6 +19,7 @@
 //	timer <name>            TimerEnabledActive
 //	inhibitors              Inhibitors
 //	reboot                  Reboot
+//	shuttingdown            ShuttingDown
 //	ntp                     NTPSynchronized
 //	active p1,p2            ActiveUnits, patterns in the given order
 //
@@ -61,10 +62,13 @@ type Systemd struct {
 	StopBatchFails bool
 	InhibitorsList []sysd.Inhibitor
 	RebootErr      error
-	Failed         []string
-	Synced         bool
-	TimerOn        bool
-	Active         []string
+	// ShutdownPending is what ShuttingDown reports unless ShuttingDownErr is set.
+	ShutdownPending bool
+	ShuttingDownErr error
+	Failed          []string
+	Synced          bool
+	TimerOn         bool
+	Active          []string
 }
 
 var _ sysd.Systemd = (*Systemd)(nil)
@@ -246,6 +250,16 @@ func (f *Systemd) Reboot(context.Context) error {
 	defer f.mu.Unlock()
 	f.record("reboot")
 	return f.RebootErr
+}
+
+func (f *Systemd) ShuttingDown(context.Context) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("shuttingdown")
+	if f.ShuttingDownErr != nil {
+		return false, f.ShuttingDownErr
+	}
+	return f.ShutdownPending, nil
 }
 
 func (f *Systemd) NTPSynchronized(context.Context) (bool, error) {

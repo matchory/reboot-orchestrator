@@ -419,6 +419,41 @@ func (s *systemd) Reboot(ctx context.Context) error {
 	return err
 }
 
+// ShuttingDown reports true if either source says so, even when the other
+// cannot be read: logind and the bus may already be going away.
+func (s *systemd) ShuttingDown(ctx context.Context) (bool, error) {
+	var preparing bool
+	v, lerr := s.property(ctx, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PreparingForShutdown")
+	if lerr == nil {
+		var ok bool
+		if preparing, ok = v.Value().(bool); !ok {
+			lerr = errors.New("PreparingForShutdown: not a boolean")
+		}
+	}
+	var stopping bool
+	v, serr := s.property(ctx, "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "SystemState")
+	if serr == nil {
+		st, ok := v.Value().(string)
+		if !ok {
+			serr = errors.New("SystemState: not a string")
+		}
+		stopping = st == "stopping"
+	}
+	if preparing || stopping {
+		return true, nil
+	}
+	if err := errors.Join(lerr, serr); err != nil {
+		return false, fmt.Errorf("reading the shutdown state: %w", err)
+	}
+	return false, nil
+}
+
+func (s *systemd) property(ctx context.Context, dest string, path godbus.ObjectPath, iface, name string) (godbus.Variant, error) {
+	var v godbus.Variant
+	err := s.bus.Object(dest, path).CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, iface, name).Store(&v)
+	return v, err
+}
+
 func (s *systemd) NTPSynchronized(ctx context.Context) (bool, error) {
 	var v godbus.Variant
 	err := s.bus.Object("org.freedesktop.timedate1", "/org/freedesktop/timedate1").

@@ -109,6 +109,17 @@ func TestStateAccessors(t *testing.T) {
 	if err := f.Reboot(ctx); err == nil {
 		t.Fatal("RebootErr not returned")
 	}
+	if v, err := f.ShuttingDown(ctx); v || err != nil {
+		t.Fatalf("shutting down = %v, %v", v, err)
+	}
+	f.Update(func(f *fake.Systemd) { f.ShutdownPending = true })
+	if v, err := f.ShuttingDown(ctx); !v || err != nil {
+		t.Fatalf("shutting down = %v, %v", v, err)
+	}
+	f.Update(func(f *fake.Systemd) { f.ShuttingDownErr = errors.New("gone") })
+	if _, err := f.ShuttingDown(ctx); err == nil {
+		t.Fatal("ShuttingDownErr not returned")
+	}
 	f.Update(func(f *fake.Systemd) { f.RebootErr = nil; f.InhibitorsList = nil })
 	if err := f.Reboot(ctx); err != nil {
 		t.Fatal(err)

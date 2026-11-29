@@ -603,3 +603,64 @@ func TestRestartWaitBoundedByDrainTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestRebootErrorWhileShuttingDown(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		setup   func(*fake.Systemd)
+		outcome Outcome
+		reason  []string
+	}{
+		{"shutting down", func(f *fake.Systemd) { f.ShutdownPending = true }, Rebooting,
+			[]string{"rebooting (reboot call returned: connection reset)"}},
+		{"shutdown state unknown", func(f *fake.Systemd) { f.ShuttingDownErr = errors.New("bus gone") }, Failed,
+			[]string{"connection reset", "bus gone"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.hook("d.hook", drainHook)
+			e.hook("s.hook", stopHook)
+			fl := &fakeLock{}
+			e.fleet = fl
+			e.sys.RebootErr = errors.New("connection reset")
+			tc.setup(e.sys)
+			r := e.run(Options{})
+			if r.Outcome != tc.outcome {
+				t.Fatalf("got %+v", r)
+			}
+			for _, s := range tc.reason {
+				if !strings.Contains(r.Reason, s) {
+					t.Fatalf("reason %q lacks %q", r.Reason, s)
+				}
+			}
+			if len(e.calls("shuttingdown")) != 1 {
+				t.Fatalf("calls %q", e.sys.CallLog())
+			}
+			wantActions(t, e, "run "+drainUnit+" /usr/bin/drain", "stopbatch pg.service", "reboot")
+			if !slices.Equal(fl.calls, []string{"pre-reboot"}) {
+				t.Fatalf("lock calls %v", fl.calls)
+			}
+			if _, ok, err := e.store().LockHeld(); err != nil || !ok {
+				t.Fatalf("lock record cleared: %v", err)
+			}
+			if d := e.drainHooks(); !slices.Equal(d, []string{"d.hook"}) {
+				t.Fatalf("drain records %v", d)
+			}
+			if v, err := e.store().BootID(); err != nil || v != bootID {
+				t.Fatalf("boot id %q %v", v, err)
+			}
+			if v, err := e.store().LastReboot(); err != nil || v == 0 {
+				t.Fatalf("last reboot %d %v", v, err)
+			}
+		})
+	}
+}
+
+func TestRebootRefusedChecksShutdownState(t *testing.T) {
+	e := newEnv(t)
+	e.sys.RebootErr = errors.New("access denied")
+	want(t, e.run(Options{}), Failed, "reboot refused: access denied")
+	if len(e.calls("shuttingdown")) != 1 {
+		t.Fatalf("calls %q", e.sys.CallLog())
+	}
+}

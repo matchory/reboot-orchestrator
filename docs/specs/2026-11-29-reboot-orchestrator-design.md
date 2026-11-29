@@ -362,7 +362,14 @@ else or a timeout is a failure.
 10. Stop batch.
 11. Check inhibitors again, record `boot_id` and the reboot timestamp, then
     logind `Reboot`. If an inhibitor appeared or logind refuses: start the
-    stopped units, restore, `failed`.
+    stopped units, restore, `failed`. A `Reboot` call that returns an error
+    counts as a refusal only once the host is known not to be shutting down
+    (logind `PreparingForShutdown` false and systemd `SystemState` not
+    `stopping`). If it is shutting down, the run ends `rebooting` ("rebooting
+    (reboot call returned: …)") and keeps the reboot and drain records and
+    the fleet lock. If that state cannot be read, the same is kept and no
+    unit is started again, but the run is `failed`, naming both errors; the
+    health check then fails if the host did not reboot.
 
 A temporary failure in steps 5–8 retries from step 1 every
 `RetryIntervalSec` until the cutoff, then ends `window_closed`; in a run

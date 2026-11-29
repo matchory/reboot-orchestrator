@@ -448,3 +448,9 @@ func TestStartUnitsGivesUpOnHangingStart(t *testing.T) {
 		t.Fatalf("returned after %v", d)
 	}
 }
+
+func TestNotShuttingDown(t *testing.T) {
+	if down, err := newSys(t).ShuttingDown(context.Background()); err != nil || down {
+		t.Fatalf("shutting down = %v, %v", down, err)
+	}
+}

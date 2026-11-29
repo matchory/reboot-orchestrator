@@ -166,6 +166,18 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	}
 	r.writeMetrics(cfg, st, Report{Rebooting, "rebooting now"})
 	if err := r.Sys.Reboot(ctx); err != nil {
+		// logind may answer with an error, or not at all, after accepting the
+		// reboot. Undoing then would restart units and release the lock on a
+		// host going down, so only a confirmed "not shutting down" undoes.
+		down, serr := r.Sys.ShuttingDown(context.WithoutCancel(ctx))
+		switch {
+		case serr != nil:
+			r.Log.Error("keeping the fleet lock, the drains and the stopped units: the reboot may be under way",
+				"reboot_err", err, "err", serr)
+			return stop, Report{Failed, fmt.Sprintf("reboot call returned: %v; %v", err, serr)}
+		case down:
+			return stop, Report{Rebooting, fmt.Sprintf("rebooting (reboot call returned: %v)", err)}
+		}
 		return undo("reboot refused: " + err.Error())
 	}
 	return stop, Report{Rebooting, "rebooting now"}

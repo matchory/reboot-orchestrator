@@ -78,6 +78,9 @@ type Systemd interface {
 	Inhibitors(ctx context.Context) ([]Inhibitor, error)
 	// Reboot calls logind Reboot(false).
 	Reboot(ctx context.Context) error
+	// ShuttingDown reports whether a shutdown is under way: logind's
+	// PreparingForShutdown or systemd's SystemState "stopping".
+	ShuttingDown(ctx context.Context) (bool, error)
 	NTPSynchronized(ctx context.Context) (bool, error)
 	// ActiveUnits returns units matching the globs in state active or activating.
 	ActiveUnits(ctx context.Context, patterns []string) ([]string, error)
