@@ -83,6 +83,22 @@ func (p *PostBoot) check(ctx context.Context, cfg config.Config, st *state.Store
 		}
 	}
 
+	deadline := p.Clock.Now().Add(cfg.Timeouts.HealthCheck)
+	for {
+		err := p.attempt(ctx, cfg, st)
+		if err == nil {
+			return nil
+		}
+		p.log().Info("health check failed", "reason", err)
+		if rerr := p.retry(ctx, deadline); rerr != nil {
+			return fmt.Errorf("%w (%w)", err, rerr)
+		}
+	}
+}
+
+// attempt ends at the first failure. A restore still under way counts as one:
+// the health check service may start while the restore service still runs.
+func (p *PostBoot) attempt(ctx context.Context, cfg config.Config, st *state.Store) error {
 	drains, err := st.Drains()
 	if err != nil {
 		return fmt.Errorf("reading drain records: %w", err)
@@ -94,22 +110,6 @@ func (p *PostBoot) check(ctx context.Context, cfg config.Config, st *state.Store
 		}
 		return errors.New("restore pending: " + strings.Join(names, ", "))
 	}
-
-	deadline := p.Clock.Now().Add(cfg.Timeouts.HealthCheck)
-	for {
-		err := p.attempt(ctx, cfg)
-		if err == nil {
-			return nil
-		}
-		p.log().Info("health check failed", "reason", err)
-		if rerr := p.retry(ctx, deadline); rerr != nil {
-			return fmt.Errorf("%w (%w)", err, rerr)
-		}
-	}
-}
-
-// attempt ends at the first failure.
-func (p *PostBoot) attempt(ctx context.Context, cfg config.Config) error {
 	if cfg.FailOnFailedUnits {
 		units, err := p.Sys.FailedServices(ctx)
 		if err != nil {

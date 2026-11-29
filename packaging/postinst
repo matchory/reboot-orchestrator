@@ -1,21 +1,36 @@
 #!/bin/sh
 set -e
 
-case "$1" in
-configure)
-	if [ -d /run/systemd/system ]; then
-		systemctl daemon-reload || true
-	fi
-	# The timer is never touched: a host reboots itself only once an operator
-	# enables reboot-orchestrator.timer.
-	if [ -z "$2" ]; then
-		# First install only: an upgrade keeps what the operator chose.
-		if [ -d /run/systemd/system ]; then
-			systemctl enable --now reboot-orchestrator-metrics.timer || true
+# The enable/start snippets are the ones dh_installsystemd generates, so
+# enable state survives removal and reinstall and upgrades keep operator
+# choices. reboot-orchestrator.timer is deliberately absent: a host reboots
+# itself only once an operator enables it.
+
+if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] || [ "$1" = "abort-deconfigure" ] || [ "$1" = "abort-remove" ]; then
+	for unit in reboot-orchestrator-metrics.timer reboot-orchestrator-restore.service reboot-orchestrator-health-check.service; do
+		# This will only remove masks created by d-s-h on package removal.
+		deb-systemd-helper unmask "$unit" >/dev/null || true
+
+		# was-enabled defaults to true, so new installations run enable.
+		if deb-systemd-helper --quiet was-enabled "$unit"; then
+			# Enables the unit on first installation, creates new
+			# symlinks on upgrades if the unit file has changed.
+			deb-systemd-helper enable "$unit" >/dev/null || true
 		else
-			systemctl enable reboot-orchestrator-metrics.timer || true
+			# Update the statefile to add new symlinks (if any), which need to be
+			# cleaned up on purge. Also remove old symlinks.
+			deb-systemd-helper update-state "$unit" >/dev/null || true
 		fi
-		systemctl enable reboot-orchestrator-restore.service reboot-orchestrator-health-check.service || true
+	done
+
+	if [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+		# Only the metrics timer is started; restore and health-check run at boot.
+		if [ -n "$2" ]; then
+			_dh_action=restart
+		else
+			_dh_action=start
+		fi
+		deb-systemd-invoke $_dh_action reboot-orchestrator-metrics.timer >/dev/null || true
 	fi
-	;;
-esac
+fi

@@ -26,6 +26,7 @@ nfpms:
     license: MIT
     description: Reboots systemd hosts safely
     section: admin
+    dependencies: [init-system-helpers]
     file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
     contents:
       - src: /usr/bin/reboot-orchestrator
@@ -36,6 +37,10 @@ nfpms:
       - src: packaging/reboot-orchestrator.conf
         dst: /etc/reboot-orchestrator/reboot-orchestrator.conf
         type: config|noreplace
+      - src: LICENSE
+        dst: /usr/share/doc/reboot-orchestrator/copyright
+        file_info:
+          mode: 0644
       - dst: /usr/lib/reboot-orchestrator/hooks
         type: dir
       - dst: /etc/reboot-orchestrator/hooks

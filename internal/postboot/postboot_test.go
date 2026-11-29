@@ -593,6 +593,7 @@ func TestHealthSameBootFails(t *testing.T) {
 
 func TestHealthRestorePendingFails(t *testing.T) {
 	e := newEnv(t)
+	e.config("[Timeouts]\nHealthCheckSec=60s\n")
 	e.addDrain("a.hook", 0)
 	e.addDrain("b.hook", 1)
 	e.hook("h.hook", healthHook("/usr/bin/h"))
@@ -600,7 +601,48 @@ func TestHealthRestorePendingFails(t *testing.T) {
 	if c := e.calls("run "); len(c) != 0 {
 		t.Fatalf("ran %q", c)
 	}
+	if !slices.Equal(e.clock.Sleeps, sleeps(4, 15*time.Second)) {
+		t.Fatalf("sleeps %v", e.clock.Sleeps)
+	}
 	e.wantMetrics(0, 0)
+}
+
+// clearAfter removes the drain records on its n-th sleep, as a restore
+// finishing while the health check waits.
+type clearAfter struct {
+	*clock.Fake
+	e *env
+	n int
+}
+
+func (c *clearAfter) Sleep(ctx context.Context, d time.Duration) error {
+	if err := c.Fake.Sleep(ctx, d); err != nil {
+		return err
+	}
+	if c.n--; c.n == 0 {
+		if err := c.e.store().RemoveDrain("a.hook"); err != nil {
+			c.e.t.Fatal(err)
+		}
+	}
+	return nil
+}
+
+func TestHealthWaitsForRestore(t *testing.T) {
+	e := newEnv(t)
+	e.addDrain("a.hook", 0)
+	e.hook("h.hook", healthHook("/usr/bin/h"))
+	pb := e.postBoot()
+	pb.Clock = &clearAfter{Fake: e.clock, e: e, n: 2}
+	if err := pb.HealthCheck(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(e.clock.Sleeps, sleeps(2, 15*time.Second)) {
+		t.Fatalf("sleeps %v", e.clock.Sleeps)
+	}
+	if c := e.calls("run "); len(c) != 1 {
+		t.Fatalf("ran %q, want once after the restore", c)
+	}
+	e.wantMetrics(1, start.Add(30*time.Second).Unix())
 }
 
 func TestHealthWaitsOutRun(t *testing.T) {

@@ -1,12 +1,30 @@
 #!/bin/sh
 set -e
 
-case "$1" in
-remove)
-	# Only on removal: an upgrade keeps units enabled and running.
-	systemctl disable --now reboot-orchestrator.timer reboot-orchestrator-metrics.timer || true
-	systemctl disable reboot-orchestrator-restore.service reboot-orchestrator-health-check.service || true
-	systemctl stop reboot-orchestrator.service reboot-orchestrator-restore.service \
-		reboot-orchestrator-health-check.service reboot-orchestrator-metrics.service || true
-	;;
-esac
+if [ "$1" = "remove" ]; then
+	# Never stop a drain or a restore half-way: the host would be left drained.
+	if [ -d /run/systemd/system ]; then
+		for unit in reboot-orchestrator.service reboot-orchestrator-restore.service; do
+			active=$(systemctl show -p ActiveState --value "$unit" 2>/dev/null || true)
+			sub=$(systemctl show -p SubState --value "$unit" 2>/dev/null || true)
+			case $active in
+			active | activating | reloading)
+				# Waiting for a restart means nothing is under way.
+				if [ "$sub" != "auto-restart" ]; then
+					echo "a reboot run or restore is in progress; retry later" >&2
+					exit 1
+				fi
+				;;
+			esac
+		done
+	fi
+	if [ -d /run/systemd/system ]; then
+		for unit in reboot-orchestrator.timer reboot-orchestrator-metrics.timer \
+			reboot-orchestrator-health-check.service reboot-orchestrator-metrics.service; do
+			deb-systemd-invoke stop "$unit" >/dev/null || true
+		done
+		# An operator's enable of the timer is not in d-s-h's state.
+		systemctl disable reboot-orchestrator.timer >/dev/null 2>&1 || true
+	fi
+	deb-systemd-helper disable reboot-orchestrator.timer >/dev/null || true
+fi

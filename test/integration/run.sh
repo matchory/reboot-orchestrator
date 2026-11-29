@@ -6,7 +6,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 distros=${*:-debian12 debian13 ubuntu2404 ubuntu2604}
-package_tests='^(TestInstallLeavesTimerDisabled|TestGeneratorDropinPresent|TestTimerEnableShowsNextElapse|TestVerifyCleanInstall|TestRemoveCleansUp)$'
+package_tests='^(TestInstallLeavesTimerDisabled|TestGeneratorDropinPresent|TestTimerEnableShowsNextElapse|TestVerifyCleanInstall|TestRestoreAndHealthCheckDoNotDelayBoot|TestReinstallKeepsOperatorState|TestRemoveRefusedWhileRunInProgress|TestRemoveCleansUp|TestReinstallAfterRemoveRestoresState)$'
 arch=$(docker version --format '{{.Server.Arch}}')
 out=$(mktemp -d)
 ct=
@@ -19,7 +19,9 @@ trap cleanup EXIT
 # Before the GOOS/GOARCH exports below: the goreleaser tool itself runs on the
 # host. CI calls this script, so the pin lives only here. goreleaser needs a
 # newer Go than go.mod's, hence the toolchain download CI's GOTOOLCHAIN=local
-# would otherwise forbid.
+# would otherwise forbid. goreleaser is pinned by version (checksum-verified
+# through the Go sum database) and not tracked by Dependabot or Renovate:
+# bump it by hand.
 GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive
 deb=$(ls dist/reboot-orchestrator_*_"$arch".deb)
 

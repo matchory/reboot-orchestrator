@@ -4,7 +4,7 @@ Documentation=https://github.com/matchory/reboot-orchestrator
 After=multi-user.target reboot-orchestrator-restore.service time-sync.target
 
 [Service]
-Type=oneshot
+Type=exec
 RemainAfterExit=yes
 ExecStart=/usr/bin/reboot-orchestrator health-check
 Restart=on-failure
