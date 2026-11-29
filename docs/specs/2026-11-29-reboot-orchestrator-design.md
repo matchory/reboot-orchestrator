@@ -328,7 +328,9 @@ else or a timeout is a failure.
   every stop unit), so systemd orders the stops by the units' own `After=`,
   as at shutdown. A stop that runs into `TimeoutStopSec` and is killed
   counts as stopped. If the batch fails, every unit it stopped is started
-  again, every drain is restored, and the run is `failed`. An order that
+  again, every drain is restored, and the run is `failed`. The wait for those
+  starts is bounded by `DrainSec`: a unit not back by then counts as not
+  started again, and the restores still run. An order that
   matters must be in the units already, because shutdown needs it too.
 - **Abort and the fleet lock:** after an aborted attempt (steps 8–11) the
   fleet lock is released only when the host is back as the run found it:

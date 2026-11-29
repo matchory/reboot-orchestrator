@@ -550,3 +550,56 @@ func TestDrainUnknownUserLeavesNoRecord(t *testing.T) {
 		t.Fatalf("lock calls %v", fl.calls)
 	}
 }
+
+// hangingStart is a systemd whose start jobs never finish.
+type hangingStart struct{ *fake.Systemd }
+
+var errUnbounded = errors.New("restart wait not bounded")
+
+func (s hangingStart) StartUnits(ctx context.Context, units []string) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(10 * time.Second):
+		return errUnbounded
+	}
+}
+
+func TestRestartWaitBoundedByDrainTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*env)
+	}{
+		{"stop failed", func(e *env) { e.sys.StopBatchFails = true }},
+		{"reboot refused", func(e *env) { e.sys.RebootErr = errors.New("access denied") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.config("[Reboot]\nMaintenanceWindow=01:00 3h\n[Timeouts]\nDrainSec=100ms\n")
+			e.hook("d.hook", drainHook)
+			e.hook("s.hook", stopHook)
+			fl := &fakeLock{}
+			e.fleet = fl
+			e.wrap = hangingStart{e.sys}
+			tc.setup(e)
+			if r := e.run(Options{}); r.Outcome != Failed {
+				t.Fatalf("got %+v", r)
+			}
+			if strings.Contains(e.log.String(), errUnbounded.Error()) {
+				t.Fatalf("log %s", e.log.String())
+			}
+			if len(e.calls("run "+restoreUnit)) != 1 {
+				t.Fatalf("restore did not run: %q", e.sys.CallLog())
+			}
+			if !slices.Equal(fl.calls, []string{"pre-reboot"}) {
+				t.Fatalf("lock calls %v", fl.calls)
+			}
+			if _, ok, err := e.store().LockHeld(); err != nil || !ok {
+				t.Fatalf("lock record cleared: %v", err)
+			}
+			if !strings.Contains(e.log.String(), "deadline exceeded") {
+				t.Fatalf("log %s", e.log.String())
+			}
+		})
+	}
+}

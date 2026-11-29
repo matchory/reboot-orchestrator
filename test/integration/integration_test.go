@@ -434,3 +434,17 @@ func TestDryRunEndToEnd(t *testing.T) {
 		t.Fatalf("output:\n%s", out)
 	}
 }
+
+func TestStartUnitsGivesUpOnHangingStart(t *testing.T) {
+	unit(t, "slowstart.service", "[Service]\nExecStartPre=/bin/sleep infinity\nExecStart=/bin/sleep infinity\nTimeoutStartSec=infinity\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	begin := time.Now()
+	err := newSys(t).StartUnits(ctx, []string{"slowstart.service"})
+	if err == nil || !strings.Contains(err.Error(), "slowstart.service") {
+		t.Fatalf("err %v", err)
+	}
+	if d := time.Since(begin); d > 10*time.Second {
+		t.Fatalf("returned after %v", d)
+	}
+}

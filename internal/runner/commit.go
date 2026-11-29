@@ -136,13 +136,13 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	if units := stopUnits(stops); len(units) > 0 {
 		stopped, err = r.Sys.StopBatch(ctx, units)
 		if err != nil {
-			abort(r.restart(ctx, stopped))
+			abort(r.restart(ctx, cfg, stopped))
 			return stop, Report{Failed, "stop failed: " + err.Error()}
 		}
 	}
 
 	refuse := func(reason string) (stepResult, Report) {
-		abort(r.restart(ctx, stopped))
+		abort(r.restart(ctx, cfg, stopped))
 		return stop, Report{Failed, reason}
 	}
 	inhibitors, err := r.Sys.Inhibitors(ctx)
@@ -172,9 +172,12 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 }
 
 // restart starts the units the stop batch stopped, even when the run is being
-// cancelled.
-func (r *Runner) restart(ctx context.Context, units []string) error {
-	err := r.Sys.StartUnits(context.WithoutCancel(ctx), units)
+// cancelled. A start job that never finishes must not hold up the restores,
+// so the wait gives up after the drain timeout and counts as not restarted.
+func (r *Runner) restart(ctx context.Context, cfg config.Config, units []string) error {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.Timeouts.Drain)
+	defer cancel()
+	err := r.Sys.StartUnits(rctx, units)
 	if err != nil {
 		r.Log.Error("restarting stopped units", "err", err)
 	}
