@@ -24,16 +24,14 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	if err != nil {
 		return stop, Report{Failed, "reading boot id: " + err.Error()}
 	}
-	prevReboot, err := st.LastReboot()
-	if err != nil {
+	var prev state.RebootRecord
+	if prev.LastReboot, err = st.LastReboot(); err != nil {
 		return stop, Report{Failed, "reading last reboot time: " + err.Error()}
 	}
-	prevCounter, err := st.ConsecutiveUnsuccessful()
-	if err != nil {
-		prevCounter = 0 // as updateCounter does
+	if prev.Unsuccessful, err = st.ConsecutiveUnsuccessful(); err != nil {
+		prev.Unsuccessful = 0 // as updateCounter does
 	}
-	prevBootID, err := st.BootID()
-	if err != nil {
+	if prev.BootID, err = st.BootID(); err != nil {
 		return stop, Report{Failed, "reading recorded boot id: " + err.Error()}
 	}
 
@@ -143,18 +141,8 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	}
 
 	refuse := func(reason string) (stepResult, Report) {
-		r.undoRebootRecords(st, prevReboot, prevCounter, prevBootID)
 		abort(r.restart(ctx, stopped))
 		return stop, Report{Failed, reason}
-	}
-	if err := st.SetBootID(bootID); err != nil {
-		return refuse("recording boot id: " + err.Error())
-	}
-	if err := st.SetLastReboot(r.Clock.Now().Unix()); err != nil {
-		return refuse("recording reboot time: " + err.Error())
-	}
-	if err := st.SetConsecutiveUnsuccessful(0); err != nil {
-		return refuse("resetting unsuccessful runs counter: " + err.Error())
 	}
 	inhibitors, err := r.Sys.Inhibitors(ctx)
 	if err != nil {
@@ -165,9 +153,19 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 			return refuse(fmt.Sprintf("reboot refused: inhibitor %s: %s", i.Who, i.Why))
 		}
 	}
+	// Once written, these records must be undone unless the reboot happens.
+	undo := func(reason string) (stepResult, Report) {
+		if err := st.SetRebootRecord(prev); err != nil {
+			r.log().Error("restoring the reboot records", "err", err)
+		}
+		return refuse(reason)
+	}
+	if err := st.SetRebootRecord(state.RebootRecord{BootID: bootID, LastReboot: r.Clock.Now().Unix()}); err != nil {
+		return undo("recording the reboot: " + err.Error())
+	}
 	r.writeMetrics(cfg, st, Report{Rebooting, "rebooting now"})
 	if err := r.Sys.Reboot(ctx); err != nil {
-		return refuse("reboot refused: " + err.Error())
+		return undo("reboot refused: " + err.Error())
 	}
 	return stop, Report{Rebooting, "rebooting now"}
 }
@@ -190,29 +188,6 @@ func (r *Runner) releaseLock(ctx context.Context, st *state.Store) {
 	}
 	if err := st.ClearLockHeld(); err != nil {
 		r.log().Error("clearing fleet lock record", "err", err)
-	}
-}
-
-func (r *Runner) undoRebootRecords(st *state.Store, prevReboot int64, prevCounter int, prevBootID string) {
-	var err error
-	if prevBootID == "" {
-		err = st.ClearBootID()
-	} else {
-		err = st.SetBootID(prevBootID)
-	}
-	if err != nil {
-		r.log().Error("restoring recorded boot id", "err", err)
-	}
-	if prevReboot == 0 {
-		err = st.ClearLastReboot()
-	} else {
-		err = st.SetLastReboot(prevReboot)
-	}
-	if err != nil {
-		r.log().Error("restoring last reboot time", "err", err)
-	}
-	if err := st.SetConsecutiveUnsuccessful(prevCounter); err != nil {
-		r.log().Error("restoring unsuccessful runs counter", "err", err)
 	}
 }
 

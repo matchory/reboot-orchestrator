@@ -355,7 +355,7 @@ else or a timeout is a failure.
 8. Fleet lock (§7.5), then drain hooks.
 9. Write the announce metric, hold `PreRebootDelaySec`.
 10. Stop batch.
-11. Record `boot_id` and the reboot timestamp, check inhibitors again, then
+11. Check inhibitors again, record `boot_id` and the reboot timestamp, then
     logind `Reboot`. If an inhibitor appeared or logind refuses: start the
     stopped units, restore, `failed`.
 

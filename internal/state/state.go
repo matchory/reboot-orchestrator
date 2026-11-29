@@ -129,6 +129,42 @@ func (s *Store) SetBootID(id string) error {
 
 func (s *Store) ClearBootID() error { return s.remove("boot_id") }
 
+// RebootRecord is what run writes right before rebooting; a zero field is an
+// absent file.
+type RebootRecord struct {
+	BootID       string
+	LastReboot   int64
+	Unsuccessful int
+}
+
+// SetRebootRecord writes every field, removing the files of zero ones, and
+// reports each failure.
+func (s *Store) SetRebootRecord(r RebootRecord) error {
+	itoa := func(v int64) string {
+		if v == 0 {
+			return ""
+		}
+		return strconv.FormatInt(v, 10)
+	}
+	var errs []error
+	for _, f := range []struct{ name, value string }{
+		{"boot_id", r.BootID},
+		{"last_reboot", itoa(r.LastReboot)},
+		{"consecutive_unsuccessful", itoa(int64(r.Unsuccessful))},
+	} {
+		var err error
+		if f.value == "" {
+			err = s.remove(f.name)
+		} else {
+			err = s.write(f.name, []byte(f.value+"\n"))
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", f.name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func (s *Store) LockHeld() (since int64, ok bool, err error) { return s.readInt("lock_held") }
 func (s *Store) SetLockHeld(v int64) error                   { return s.setInt("lock_held", v) }
 func (s *Store) ClearLockHeld() error                        { return s.remove("lock_held") }
