@@ -202,8 +202,8 @@ func weekdayList(days []time.Weekday) string {
 	return strings.Join(parts, ",")
 }
 
-// DefaultRandomizedDelay is the shortest window length minus cutoff, at least 0.
-func DefaultRandomizedDelay(specs []Spec, cutoff time.Duration) time.Duration {
+// DefaultRandomizedDelay is the shortest window length minus reserve, at least 0.
+func DefaultRandomizedDelay(specs []Spec, reserve time.Duration) time.Duration {
 	if len(specs) == 0 {
 		return 0
 	}
@@ -211,5 +211,5 @@ func DefaultRandomizedDelay(specs []Spec, cutoff time.Duration) time.Duration {
 	for _, sp := range specs[1:] {
 		shortest = min(shortest, sp.Length)
 	}
-	return max(shortest-cutoff, 0)
+	return max(shortest-reserve, 0)
 }

@@ -185,8 +185,9 @@ MaintenanceWindow=01:00 3h
 # IANA name. Default UTC. A window's start is wall-clock time in this zone,
 # its length absolute; on a DST change day the start shifts with the clock.
 TimeZone=UTC
-# Default: the shortest window minus CutoffSec, at least 0, so a delayed
-# start still leaves room for the drains.
+# Default: the shortest window minus CutoffSec minus [Timeouts]
+# PreconditionSec, at least 0, so a delayed start still leaves room for the
+# preconditions (they run before the window gate) and the drains.
 RandomizedDelaySec=
 # Retry interval after a temporary failure (75), until the cutoff.
 RetryIntervalSec=5min
@@ -229,7 +230,7 @@ TextfileDirectory=
 
 **Maintenance windows and the timer.** The generator turns each
 `MaintenanceWindow=` into an `OnCalendar=` line at its start (weekdays,
-`TimeZone`) and sets `RandomizedDelaySec=`, in a drop-in for
+`TimeZone`) and sets `RandomizedDelaySec=` and `AccuracySec=1s`, in a drop-in for
 `reboot-orchestrator.timer`. Config changes take effect on
 `systemctl daemon-reload`, like `/etc/fstab`. If the config is invalid, the
 generator falls back to a daily trigger at 00:00 UTC so `run` starts and

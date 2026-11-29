@@ -14,7 +14,9 @@ import (
 )
 
 // The empty OnCalendar= resets any trigger the base timer carries.
-const fallback = "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\n"
+// AccuracySec=1s: the default 1min would shift the start past the computed
+// delay budget.
+const fallback = "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\nAccuracySec=1s\n"
 
 // Generate writes the timer drop-in into normalDir; the caller reports a
 // write error. Invalid configuration yields a fallback drop-in and no error:
@@ -48,11 +50,12 @@ func render(p paths.Paths) (string, error) {
 	if len(specs) == 0 {
 		return "", fmt.Errorf("no maintenance windows")
 	}
-	delay := window.DefaultRandomizedDelay(specs, cfg.CutoffDuration())
+	// Preconditions run before the window gate, so their ceiling is kept free too.
+	delay := window.DefaultRandomizedDelay(specs, cfg.CutoffDuration()+cfg.Timeouts.Precondition)
 	if cfg.RandomizedDelay != nil {
 		delay = *cfg.RandomizedDelay
 	}
-	fmt.Fprintf(&b, "RandomizedDelaySec=%d\n", int64((delay+time.Second-1)/time.Second))
+	fmt.Fprintf(&b, "RandomizedDelaySec=%d\nAccuracySec=1s\n", int64((delay+time.Second-1)/time.Second))
 	return b.String(), nil
 }
 

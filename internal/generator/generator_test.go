@@ -34,7 +34,8 @@ func run(t *testing.T, conf string) (string, string) {
 
 func TestGenerateDefault(t *testing.T) {
 	got, out := run(t, "")
-	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=8960\n"; got != want {
+	// 3h minus the cutoff (30min drain + 40s delay) minus 5min preconditions.
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=8660\nAccuracySec=1s\n"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 	fi, err := os.Stat(filepath.Join(out, dropinRel))
@@ -59,7 +60,7 @@ func TestGenerateDefault(t *testing.T) {
 
 func TestGenerateTwoWindowsTZ(t *testing.T) {
 	got, _ := run(t, "[Reboot]\nMaintenanceWindow=Mon..Fri 23:00 4h\nMaintenanceWindow=Sat,Sun 02:00 6h\nTimeZone=Europe/Berlin\n")
-	want := "[Timer]\nOnCalendar=\nOnCalendar=Mon..Fri *-*-* 23:00:00 Europe/Berlin\nOnCalendar=Sat,Sun *-*-* 02:00:00 Europe/Berlin\nRandomizedDelaySec=12560\n"
+	want := "[Timer]\nOnCalendar=\nOnCalendar=Mon..Fri *-*-* 23:00:00 Europe/Berlin\nOnCalendar=Sat,Sun *-*-* 02:00:00 Europe/Berlin\nRandomizedDelaySec=12260\nAccuracySec=1s\n"
 	if got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
@@ -67,14 +68,14 @@ func TestGenerateTwoWindowsTZ(t *testing.T) {
 
 func TestGenerateExplicitDelay(t *testing.T) {
 	got, _ := run(t, "[Reboot]\nRandomizedDelaySec=15m\n")
-	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=900\n"; got != want {
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=900\nAccuracySec=1s\n"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 }
 
 func TestGenerateInvalidFallsBack(t *testing.T) {
 	got, _ := run(t, "[Reboot]\nBogusKey=1\n")
-	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\n"; got != want {
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\nAccuracySec=1s\n"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 }
@@ -91,7 +92,18 @@ func TestGenerateUnusableNormalDir(t *testing.T) {
 
 func TestGenerateSubSecondDelayRoundsUp(t *testing.T) {
 	got, _ := run(t, "[Reboot]\nRandomizedDelaySec=1500ms\n")
-	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=2\n"; got != want {
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=2\nAccuracySec=1s\n"; got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+func TestGenerateDefaultDelayLeavesRoomForPreconditions(t *testing.T) {
+	got, _ := run(t, "[Reboot]\nMaintenanceWindow=01:00 1h\nCutoffSec=10min\n[Timeouts]\nPreconditionSec=15min\n")
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=2100\nAccuracySec=1s\n"; got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+	got, _ = run(t, "[Reboot]\nMaintenanceWindow=01:00 30min\nCutoffSec=26min\n")
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=0\nAccuracySec=1s\n"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 }
