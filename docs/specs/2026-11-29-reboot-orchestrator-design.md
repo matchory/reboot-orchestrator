@@ -182,10 +182,11 @@ reason, `verify` reports.
 # Repeatable: [weekdays] HH:MM <duration>. May cross midnight. Weekdays as
 # in systemd.time(7) (Mon..Fri, Sat,Sun).
 MaintenanceWindow=01:00 3h
-# IANA name. Default UTC. Across a DST change a window grows, shrinks or is
-# skipped by the shift.
+# IANA name. Default UTC. A window's start is wall-clock time in this zone,
+# its length absolute; on a DST change day the start shifts with the clock.
 TimeZone=UTC
-# Default: the shortest window minus 30min, at least 0.
+# Default: the shortest window minus CutoffSec, at least 0, so a delayed
+# start still leaves room for the drains.
 RandomizedDelaySec=
 # Retry interval after a temporary failure (75), until the cutoff.
 RetryIntervalSec=5min
