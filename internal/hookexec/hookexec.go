@@ -24,6 +24,8 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
+// Exec runs hook actions and target members as transient or existing units,
+// with a reason file each, logging to Log (nil discards).
 type Exec struct {
 	Paths paths.Paths
 	Sys   sysd.Systemd

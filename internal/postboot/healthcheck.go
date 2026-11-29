@@ -9,6 +9,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/hookexec"
+	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/metrics"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -23,6 +24,14 @@ const (
 // HealthCheck proves the reboot happened and the host is healthy, records the
 // success and then releases the fleet lock. On failure the lock stays held.
 func (p *PostBoot) HealthCheck(ctx context.Context) error {
+	unlock, err := host.LockRun(p.Paths)
+	if errors.Is(err, host.ErrLocked) {
+		return errors.New("run in progress")
+	}
+	if err != nil {
+		return fmt.Errorf("run lock: %w", err)
+	}
+	defer unlock()
 	cfg, err := config.Load(p.Paths)
 	if err != nil {
 		return fmt.Errorf("invalid config: %w", err)
@@ -37,7 +46,10 @@ func (p *PostBoot) HealthCheck(ctx context.Context) error {
 		p.writeMetrics(cfg, false, &lastOK)
 		return err
 	}
-	p.waitForNTP(ctx)
+	if err := p.waitForNTP(ctx); err != nil {
+		p.writeMetrics(cfg, false, &lastOK)
+		return fmt.Errorf("waiting for NTP sync: %w", err)
+	}
 	now := p.Clock.Now().Unix()
 	if err := st.SetLastHealthOK(now); err != nil {
 		p.writeMetrics(cfg, false, &lastOK)
@@ -59,7 +71,10 @@ func (p *PostBoot) check(ctx context.Context, cfg config.Config, st *state.Store
 		if err != nil {
 			return fmt.Errorf("reading recorded boot id: %w", err)
 		}
-		current, err := runner.CurrentBootID(p.Paths)
+		if recorded == "" {
+			return errors.New("no recorded boot id for the pending reboot")
+		}
+		current, err := host.CurrentBootID(p.Paths)
 		if err != nil {
 			return fmt.Errorf("reading boot id: %w", err)
 		}
@@ -102,8 +117,7 @@ func (p *PostBoot) attempt(ctx context.Context, cfg config.Config) error {
 		}
 		var failed []string
 		for _, u := range units {
-			// Our own transient units are judged by their phase, not here.
-			if !strings.HasPrefix(u, "reboot-orchestrator-") {
+			if !ownTransient(u) {
 				failed = append(failed, u)
 			}
 		}
@@ -157,23 +171,38 @@ func (p *PostBoot) runHealth(ctx context.Context, x hookexec.Exec, cfg config.Co
 	return nil
 }
 
+// ownTransient reports whether unit is one of our transient units, which
+// their phase judges. Our installed units, such as the restore service, count.
+func ownTransient(unit string) bool {
+	switch unit {
+	case "reboot-orchestrator-sentinel.service", "reboot-orchestrator-stop-batch.service":
+		return true
+	}
+	for _, ph := range []hook.Phase{hook.Precondition, hook.Drain, hook.Health} {
+		if strings.HasPrefix(unit, "reboot-orchestrator-"+string(ph)+"-") {
+			return true
+		}
+	}
+	return false
+}
+
 // waitForNTP gives the clock a chance to sync before the success time is
-// stamped, then goes on regardless.
-func (p *PostBoot) waitForNTP(ctx context.Context) {
+// stamped, then goes on regardless unless interrupted.
+func (p *PostBoot) waitForNTP(ctx context.Context) error {
 	for i := 0; ; i++ {
 		synced, err := p.Sys.NTPSynchronized(ctx)
 		if err != nil {
 			p.log().Error("reading NTP sync state", "err", err)
 		}
 		if synced {
-			return
+			return nil
 		}
 		if i == ntpWaits {
 			p.log().Warn("clock not synchronized, recording the health check time anyway")
-			return
+			return nil
 		}
 		if err := p.Clock.Sleep(ctx, retryInterval); err != nil {
-			return
+			return err
 		}
 	}
 }

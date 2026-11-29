@@ -7,7 +7,9 @@ import (
 )
 
 // Order sorts the hooks of one phase topologically; known holds the names of
-// hooks and units of other phases, whose edges are ignored.
+// hooks and units of other phases, whose edges are ignored. An edge to any
+// other unit is ignored too (systemd orders those), but one to an unknown
+// .hook is an error, as it is most likely a typo.
 func Order(hooks []Hook, known map[string]bool) ([]Hook, error) {
 	byName := make(map[string]Hook, len(hooks))
 	for _, h := range hooks {
@@ -32,7 +34,7 @@ func Order(hooks []Hook, known map[string]bool) ([]Hook, error) {
 		}{{"After", h.After, true}, {"Before", h.Before, false}} {
 			for _, n := range kind.names {
 				if _, ok := byName[n]; !ok {
-					if known[n] {
+					if known[n] || !strings.HasSuffix(n, ".hook") {
 						continue
 					}
 					return nil, fmt.Errorf("%s: %s= names unknown %s", h.Name, kind.key, n)

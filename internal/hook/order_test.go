@@ -69,6 +69,19 @@ func TestOrderUnknownEdge(t *testing.T) {
 	}
 }
 
+func TestOrderNonHookUnitEdgeIgnored(t *testing.T) {
+	got, err := Order([]Hook{h("b.hook", []string{"postgresql.service", "a.hook"}, "network.target"), h("a.hook", nil)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a.hook", "b.hook"}; !slices.Equal(names(got), want) {
+		t.Errorf("got %v", names(got))
+	}
+	if _, err := Order([]Hook{h("a.hook", []string{"postgresql.service", "typo.hook"})}, nil); err == nil || !strings.Contains(err.Error(), "After= names unknown typo.hook") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestOrderKnownEdgeIgnored(t *testing.T) {
 	got, err := Order([]Hook{h("a.hook", []string{"other.hook"}, "u.service")}, map[string]bool{"other.hook": true, "u.service": true})
 	if err != nil || len(got) != 1 {

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -396,12 +397,25 @@ func TestHealthFailedServiceFails(t *testing.T) {
 		wantErr(t, e.healthCheck(), "docker.service")
 		e.wantMetrics(0, 0)
 	})
-	t.Run("own transient unit", func(t *testing.T) {
+	t.Run("own transient units", func(t *testing.T) {
 		e := newEnv(t)
-		e.sys.Failed = []string{"reboot-orchestrator-drain-start-x.service"}
+		e.sys.Failed = []string{
+			"reboot-orchestrator-precondition-start-x.service",
+			"reboot-orchestrator-drain-start-x.service",
+			"reboot-orchestrator-drain-restore-x.service",
+			"reboot-orchestrator-health-start-x.service",
+			"reboot-orchestrator-sentinel.service",
+			"reboot-orchestrator-stop-batch.service",
+		}
 		if err := e.healthCheck(); err != nil {
 			t.Fatal(err)
 		}
+	})
+	t.Run("own restore service", func(t *testing.T) {
+		e := newEnv(t)
+		e.config("[Timeouts]\nHealthCheckSec=10s\n")
+		e.sys.Failed = []string{"reboot-orchestrator-restore.service"}
+		wantErr(t, e.healthCheck(), "failed units: reboot-orchestrator-restore.service")
 	})
 	t.Run("FailOnFailedUnits=no", func(t *testing.T) {
 		e := newEnv(t)
@@ -559,6 +573,14 @@ func TestHealthSameBootFails(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("no recorded boot id", func(t *testing.T) {
+		e := setup(t, oldBootID, 2000, 1000)
+		if err := e.store().ClearBootID(); err != nil {
+			t.Fatal(err)
+		}
+		wantErr(t, e.healthCheck(), "no recorded boot id for the pending reboot")
+		e.wantMetrics(0, 1000)
+	})
 	t.Run("boot id unreadable", func(t *testing.T) {
 		e := setup(t, oldBootID, 2000, 1000)
 		if err := os.Remove(e.p.Abs(e.p.BootIDFile())); err != nil {
@@ -576,6 +598,48 @@ func TestHealthRestorePendingFails(t *testing.T) {
 	wantErr(t, e.healthCheck(), "restore pending: a.hook, b.hook")
 	if c := e.calls("run "); len(c) != 0 {
 		t.Fatalf("ran %q", c)
+	}
+	e.wantMetrics(0, 0)
+}
+
+func TestHealthWaitsOutRun(t *testing.T) {
+	e := newEnv(t)
+	if err := e.store().SetLockHeld(500); err != nil {
+		t.Fatal(err)
+	}
+	e.fleet = &fakeFleet{}
+	dir := e.p.Abs(e.p.RunDir())
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "run.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	wantErr(t, e.healthCheck(), "run in progress")
+	if _, ok := e.metric("reboot_orchestrator_health_check_success"); ok {
+		t.Fatal("metrics written")
+	}
+	if e.lastHealthOK() != 0 || !e.lockHeld() || len(e.fleet.calls) != 0 {
+		t.Fatal("state touched")
+	}
+	if c := e.sys.CallLog(); len(c) != 0 {
+		t.Fatalf("systemd calls %q", c)
+	}
+}
+
+func TestHealthNTPWaitInterrupted(t *testing.T) {
+	e := newEnv(t)
+	e.sys.Synced = false
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	wantErr(t, e.postBoot().HealthCheck(ctx), "context canceled")
+	if e.lastHealthOK() != 0 {
+		t.Fatal("success recorded")
 	}
 	e.wantMetrics(0, 0)
 }

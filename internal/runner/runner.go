@@ -7,14 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/clock"
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/sentinel"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -57,8 +55,6 @@ type run struct {
 	printed bool
 }
 
-var errLocked = errors.New("locked")
-
 func (r *Runner) log() *slog.Logger {
 	if r.Log == nil {
 		return slog.New(slog.DiscardHandler)
@@ -84,8 +80,8 @@ func (r *Runner) Run(ctx context.Context, o Options) (rep Report) {
 			fmt.Fprintf(o.Out, "would not reboot: %s: %s\n", rep.Outcome, rep.Reason)
 		}
 	}()
-	unlock, err := r.lock()
-	if errors.Is(err, errLocked) {
+	unlock, err := host.LockRun(r.Paths)
+	if errors.Is(err, host.ErrLocked) {
 		return Report{Blocked, "another run in progress"}
 	}
 	if err != nil {
@@ -106,25 +102,6 @@ func (r *Runner) Run(ctx context.Context, o Options) (rep Report) {
 		r.writeMetrics(rn.cfg, rn.st, rep)
 	}
 	return rep
-}
-
-func (r *Runner) lock() (unlock func(), err error) {
-	dir := r.Paths.Abs(r.Paths.RunDir())
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "run.lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errLocked
-		}
-		return nil, err
-	}
-	return func() { f.Close() }, nil
 }
 
 // loop retries temporary failures until the cutoff of the window the run is

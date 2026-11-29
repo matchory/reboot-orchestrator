@@ -4,15 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"slices"
-	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/hookexec"
-	"github.com/matchory/reboot-orchestrator/internal/paths"
+	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
@@ -22,7 +20,7 @@ import (
 func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains, stops []hook.Hook) (stepResult, Report) {
 	st := rn.st
 	// Read up front so a bad read fails before anything changes.
-	bootID, err := CurrentBootID(r.Paths)
+	bootID, err := host.CurrentBootID(r.Paths)
 	if err != nil {
 		return stop, Report{Failed, "reading boot id: " + err.Error()}
 	}
@@ -186,19 +184,6 @@ func (r *Runner) undoRebootRecords(st *state.Store, prevReboot int64, prevCounte
 	if err := st.SetConsecutiveUnsuccessful(prevCounter); err != nil {
 		r.log().Error("restoring unsuccessful runs counter", "err", err)
 	}
-}
-
-// CurrentBootID reads the kernel's id of this boot.
-func CurrentBootID(p paths.Paths) (string, error) {
-	b, err := fs.ReadFile(p.FS(), strings.TrimPrefix(p.BootIDFile(), "/"))
-	if err != nil {
-		return "", err
-	}
-	id := strings.TrimSpace(string(b))
-	if id == "" {
-		return "", errors.New("empty")
-	}
-	return id, nil
 }
 
 // lockReason keeps URLs out of the reason, which becomes a metric label.
