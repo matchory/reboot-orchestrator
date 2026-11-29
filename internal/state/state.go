@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/matchory/reboot-orchestrator/internal/atomicfile"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
@@ -46,38 +47,8 @@ var hookName = regexp.MustCompile(`^[a-z0-9@._-]+\.hook$`)
 
 func (s *Store) path(name string) string { return filepath.Join(s.Dir, name) }
 
-func writeAtomic(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		os.Remove(f.Name())
-		return err
-	}
-	// The rename must be durable: this is written right before reboots.
-	d, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
+func (s *Store) write(name string, data []byte) error {
+	return atomicfile.Write(s.path(name), data, 0o600)
 }
 
 // read returns ok=false for an absent file.
@@ -117,7 +88,7 @@ func (s *Store) getInt(name string) (int64, error) {
 }
 
 func (s *Store) setInt(name string, v int64) error {
-	return writeAtomic(s.path(name), []byte(strconv.FormatInt(v, 10)+"\n"))
+	return s.write(name, []byte(strconv.FormatInt(v, 10)+"\n"))
 }
 
 func (s *Store) ConsecutiveUnsuccessful() (int, error) {
@@ -150,7 +121,7 @@ func (s *Store) BootID() (string, error) {
 }
 
 func (s *Store) SetBootID(id string) error {
-	return writeAtomic(s.path("boot_id"), []byte(id+"\n"))
+	return s.write("boot_id", []byte(id+"\n"))
 }
 
 func (s *Store) ClearBootID() error { return s.remove("boot_id") }
@@ -176,7 +147,7 @@ func (s *Store) Pause(reason string, now int64) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(s.path("paused"), data)
+	return s.write("paused", data)
 }
 
 func (s *Store) Unpause() error { return s.remove("paused") }
@@ -197,7 +168,7 @@ func (s *Store) SetLastOutcome(o Outcome) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(s.path("last_outcome"), data)
+	return s.write("last_outcome", data)
 }
 
 func (s *Store) AddDrain(r DrainRecord) error {
@@ -208,7 +179,7 @@ func (s *Store) AddDrain(r DrainRecord) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(s.path(filepath.Join("drained", r.Hook)), data)
+	return s.write(filepath.Join("drained", r.Hook), data)
 }
 
 func (s *Store) RemoveDrain(hook string) error {

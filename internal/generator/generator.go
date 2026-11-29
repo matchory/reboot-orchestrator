@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/matchory/reboot-orchestrator/internal/atomicfile"
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/window"
@@ -28,7 +29,13 @@ func Generate(p paths.Paths, normalDir string) error {
 		content = fallback
 	}
 	dir := filepath.Join(normalDir, "reboot-orchestrator.timer.d")
-	return writeAtomic(dir, "50-maintenance-window.conf", content)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		return err
+	}
+	return atomicfile.Write(filepath.Join(dir, "50-maintenance-window.conf"), []byte(content), 0o644)
 }
 
 func render(p paths.Paths) (string, error) {
@@ -57,30 +64,4 @@ func render(p paths.Paths) (string, error) {
 	}
 	fmt.Fprintf(&b, "RandomizedDelaySec=%d\nAccuracySec=1s\n", int64((delay+time.Second-1)/time.Second))
 	return b.String(), nil
-}
-
-func writeAtomic(dir, name, content string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	if err := os.Chmod(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+name+".tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.WriteString(content); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, name))
 }

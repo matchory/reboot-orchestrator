@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/matchory/reboot-orchestrator/internal/atomicfile"
 )
 
 type Sample struct {
@@ -84,34 +86,5 @@ func WriteTextfile(dir, file string, fams []Family) error {
 		}
 	}
 
-	tmp, err := os.CreateTemp(dir, "."+file+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.WriteString(b.String())
-	if err == nil {
-		err = tmp.Chmod(0o644)
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(dir, file))
-	}
-	if err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
+	return atomicfile.Write(filepath.Join(dir, file), []byte(b.String()), 0o644)
 }
