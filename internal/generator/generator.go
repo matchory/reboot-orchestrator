@@ -6,13 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/window"
 )
 
-const fallback = "[Timer]\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\n"
+// The empty OnCalendar= resets any trigger the base timer carries.
+const fallback = "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\n"
 
 // Generate writes the timer drop-in into normalDir. Invalid configuration
 // yields a fallback drop-in and no error: a generator must never fail boot.
@@ -37,7 +39,7 @@ func render(p paths.Paths) (string, error) {
 	}
 	specs := make([]window.Spec, 0, len(cfg.MaintenanceWindows))
 	var b strings.Builder
-	b.WriteString("[Timer]\n")
+	b.WriteString("[Timer]\nOnCalendar=\n")
 	for _, w := range cfg.MaintenanceWindows {
 		s, err := window.Parse(w)
 		if err != nil {
@@ -53,12 +55,15 @@ func render(p paths.Paths) (string, error) {
 	if cfg.RandomizedDelay != nil {
 		delay = *cfg.RandomizedDelay
 	}
-	fmt.Fprintf(&b, "RandomizedDelaySec=%d\n", int64(delay.Seconds()))
+	fmt.Fprintf(&b, "RandomizedDelaySec=%d\n", int64((delay+time.Second-1)/time.Second))
 	return b.String(), nil
 }
 
 func writeAtomic(dir, name, content string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, "."+name+".tmp")

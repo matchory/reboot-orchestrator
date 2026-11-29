@@ -36,11 +36,15 @@ func TestCurrentBootID(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(file, []byte("  \n"), 0o644)
+	if err := os.WriteFile(file, []byte("  \n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := CurrentBootID(p); err == nil {
 		t.Error("empty file: want error")
 	}
-	os.WriteFile(file, []byte("abc-123\n"), 0o644)
+	if err := os.WriteFile(file, []byte("abc-123\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if id, err := CurrentBootID(p); err != nil || id != "abc-123" {
 		t.Errorf("got %q, %v", id, err)
 	}

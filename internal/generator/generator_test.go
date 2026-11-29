@@ -34,15 +34,24 @@ func run(t *testing.T, conf string) (string, string) {
 
 func TestGenerateDefault(t *testing.T) {
 	got, out := run(t, "")
-	if want := "[Timer]\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=8960\n"; got != want {
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=8960\n"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
-	fi, _ := os.Stat(filepath.Join(out, dropinRel))
-	di, _ := os.Stat(filepath.Join(out, "reboot-orchestrator.timer.d"))
+	fi, err := os.Stat(filepath.Join(out, dropinRel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	di, err := os.Stat(filepath.Join(out, "reboot-orchestrator.timer.d"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if fi.Mode().Perm() != 0o644 || di.Mode().Perm() != 0o755 {
 		t.Errorf("modes %v %v", fi.Mode().Perm(), di.Mode().Perm())
 	}
-	entries, _ := os.ReadDir(filepath.Join(out, "reboot-orchestrator.timer.d"))
+	entries, err := os.ReadDir(filepath.Join(out, "reboot-orchestrator.timer.d"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(entries) != 1 {
 		t.Errorf("leftover files: %v", entries)
 	}
@@ -50,7 +59,7 @@ func TestGenerateDefault(t *testing.T) {
 
 func TestGenerateTwoWindowsTZ(t *testing.T) {
 	got, _ := run(t, "[Reboot]\nMaintenanceWindow=Mon..Fri 23:00 4h\nMaintenanceWindow=Sat,Sun 02:00 6h\nTimeZone=Europe/Berlin\n")
-	want := "[Timer]\nOnCalendar=Mon..Fri *-*-* 23:00:00 Europe/Berlin\nOnCalendar=Sat,Sun *-*-* 02:00:00 Europe/Berlin\nRandomizedDelaySec=12560\n"
+	want := "[Timer]\nOnCalendar=\nOnCalendar=Mon..Fri *-*-* 23:00:00 Europe/Berlin\nOnCalendar=Sat,Sun *-*-* 02:00:00 Europe/Berlin\nRandomizedDelaySec=12560\n"
 	if got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
@@ -58,22 +67,49 @@ func TestGenerateTwoWindowsTZ(t *testing.T) {
 
 func TestGenerateExplicitDelay(t *testing.T) {
 	got, _ := run(t, "[Reboot]\nRandomizedDelaySec=15m\n")
-	if want := "[Timer]\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=900\n"; got != want {
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=900\n"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 }
 
 func TestGenerateInvalidFallsBack(t *testing.T) {
 	got, _ := run(t, "[Reboot]\nBogusKey=1\n")
-	if want := "[Timer]\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\n"; got != want {
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 00:00:00 UTC\nRandomizedDelaySec=0\n"; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
 }
 
 func TestGenerateUnusableNormalDir(t *testing.T) {
 	f := filepath.Join(t.TempDir(), "file")
-	os.WriteFile(f, nil, 0o644)
+	if err := os.WriteFile(f, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := Generate(paths.Paths{Root: t.TempDir()}, f); err == nil {
 		t.Error("want error")
+	}
+}
+
+func TestGenerateSubSecondDelayRoundsUp(t *testing.T) {
+	got, _ := run(t, "[Reboot]\nRandomizedDelaySec=1500ms\n")
+	if want := "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 01:00:00 UTC\nRandomizedDelaySec=2\n"; got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+func TestGenerateDirModeIndependentOfUmask(t *testing.T) {
+	out := t.TempDir()
+	dir := filepath.Join(out, "reboot-orchestrator.timer.d")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Generate(paths.Paths{Root: t.TempDir()}, out); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o755 {
+		t.Errorf("mode %v", fi.Mode().Perm())
 	}
 }
