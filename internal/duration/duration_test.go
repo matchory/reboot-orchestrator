@@ -27,3 +27,12 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+func TestSeconds(t *testing.T) {
+	if got := Seconds(1500 * time.Millisecond); got != "1.5s" {
+		t.Errorf("Seconds: %q", got)
+	}
+	if got := CeilSeconds(time.Second + 1); got != 2 {
+		t.Errorf("CeilSeconds: %d", got)
+	}
+}

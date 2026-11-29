@@ -57,3 +57,9 @@ func Parse(s string) (time.Duration, error) {
 	}
 	return total, nil
 }
+
+// Seconds renders d as systemd-style seconds, e.g. "1.5s".
+func Seconds(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "s" }
+
+// CeilSeconds is d in whole seconds, rounded up.
+func CeilSeconds(d time.Duration) int64 { return int64((d + time.Second - 1) / time.Second) }

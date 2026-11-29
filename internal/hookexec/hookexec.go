@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -85,7 +86,7 @@ func (e Exec) RunMember(ctx context.Context, name string, timeout time.Duration)
 			e.log().Error("stopping overrunning unit", "unit", name, "err", err)
 		}
 		e.resetFailed(ctx, name)
-		return MemberResult{Detail: "killed after " + Seconds(timeout)}, nil
+		return MemberResult{Detail: "killed after " + duration.Seconds(timeout)}, nil
 	}
 	if u.ExecMainStatus == 0 && u.Result == "success" && u.ActiveState != "failed" {
 		return MemberResult{OK: true}, nil
@@ -118,7 +119,7 @@ func (e Exec) Restore(ctx context.Context, st *state.Store, rec state.DrainRecor
 	case err != nil:
 		return fmt.Errorf("restore %s: %w", rec.Hook, err)
 	case res.TimedOut:
-		return errors.New(e.Reason("restore", rec.Hook, reasonFile, "killed after "+Seconds(spec.Timeout)))
+		return errors.New(e.Reason("restore", rec.Hook, reasonFile, "killed after "+duration.Seconds(spec.Timeout)))
 	case res.ExitCode != 0:
 		return errors.New(e.Reason("restore", rec.Hook, reasonFile, fmt.Sprintf("exited %d", res.ExitCode)))
 	}
@@ -212,5 +213,3 @@ func (e Exec) readReason(logical string) string {
 	line, _ := bufio.NewReader(io.LimitReader(f, 4096)).ReadString('\n')
 	return strings.TrimSpace(line)
 }
-
-func Seconds(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "s" }

@@ -8,9 +8,9 @@ import (
 	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
+	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
-	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
@@ -174,7 +174,7 @@ func (r *Runner) runDrain(ctx context.Context, h hook.Hook, spec sysd.ExecSpec, 
 	}
 	switch {
 	case res.TimedOut:
-		return stop, Report{Failed, x.Reason(string(hook.Drain), h.Name, reasonFile, "killed after "+hookexec.Seconds(spec.Timeout))}
+		return stop, Report{Failed, x.Reason(string(hook.Drain), h.Name, reasonFile, "killed after "+duration.Seconds(spec.Timeout))}
 	case res.ExitCode == 75:
 		return tempFail, Report{Blocked, x.Reason(string(hook.Drain), h.Name, reasonFile, "exited 75")}
 	case res.ExitCode != 0:

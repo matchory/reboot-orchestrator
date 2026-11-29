@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
+	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 	"github.com/matchory/reboot-orchestrator/internal/host"
@@ -165,7 +166,7 @@ func (p *PostBoot) runHealth(ctx context.Context, x hookexec.Exec, cfg config.Co
 	case err != nil:
 		return fmt.Errorf("health %s: %w", h.Name, err)
 	case res.TimedOut:
-		return errors.New(x.Reason(string(hook.Health), h.Name, reasonFile, "killed after "+hookexec.Seconds(spec.Timeout)))
+		return errors.New(x.Reason(string(hook.Health), h.Name, reasonFile, "killed after "+duration.Seconds(spec.Timeout)))
 	case res.ExitCode != 0:
 		return errors.New(x.Reason(string(hook.Health), h.Name, reasonFile, fmt.Sprintf("exited %d", res.ExitCode)))
 	}

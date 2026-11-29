@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/atomicfile"
 	"github.com/matchory/reboot-orchestrator/internal/config"
+	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/window"
 )
@@ -62,6 +62,6 @@ func render(p paths.Paths) (string, error) {
 	if cfg.RandomizedDelay != nil {
 		delay = *cfg.RandomizedDelay
 	}
-	fmt.Fprintf(&b, "RandomizedDelaySec=%d\nAccuracySec=1s\n", int64((delay+time.Second-1)/time.Second))
+	fmt.Fprintf(&b, "RandomizedDelaySec=%d\nAccuracySec=1s\n", duration.CeilSeconds(delay))
 	return b.String(), nil
 }

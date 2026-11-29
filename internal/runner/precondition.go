@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
+	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 )
@@ -27,7 +28,7 @@ func (r *Runner) runPrecondition(ctx context.Context, cfg config.Config, h hook.
 	}
 	switch {
 	case res.TimedOut:
-		return r.preconditionFailed(h.Name, reasonFile, false, "killed after "+hookexec.Seconds(spec.Timeout))
+		return r.preconditionFailed(h.Name, reasonFile, false, "killed after "+duration.Seconds(spec.Timeout))
 	case res.ExitCode != 0:
 		return r.preconditionFailed(h.Name, reasonFile, res.ExitCode == 75, fmt.Sprintf("exited %d", res.ExitCode))
 	}

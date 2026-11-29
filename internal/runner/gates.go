@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
+	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
-	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
@@ -88,7 +88,7 @@ func SentinelRun(sys sysd.Systemd, cfg config.Config, unit string) func(context.
 			return 0, err
 		}
 		if res.TimedOut {
-			return 0, fmt.Errorf("killed after %s", hookexec.Seconds(cfg.Timeouts.Precondition))
+			return 0, fmt.Errorf("killed after %s", duration.Seconds(cfg.Timeouts.Precondition))
 		}
 		return res.ExitCode, nil
 	}
