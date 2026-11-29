@@ -209,8 +209,22 @@ func TestNext(t *testing.T) {
 		}
 		now := time.Date(2026, 3, 28, 12, 0, 0, 0, loc)
 		occ, ok := Next([]Spec{mustParse(t, "02:30 1h")}, loc, now)
-		want := time.Date(2026, 3, 29, 2, 30, 0, 0, loc)
-		if !ok || !occ.Start.Equal(want) || !occ.End.Equal(want.Add(time.Hour)) {
+		// 02:30 does not exist on spring-forward day; the window starts at 03:30 CEST.
+		if !ok || !occ.Start.Equal(utc(2026, 3, 29, 1, 30)) || occ.Start.In(loc).Hour() != 3 || occ.Start.In(loc).Minute() != 30 ||
+			!occ.End.Equal(utc(2026, 3, 29, 2, 30)) {
+			t.Errorf("got %+v, %v", occ, ok)
+		}
+	})
+	t.Run("before a window that crosses midnight", func(t *testing.T) {
+		// 2026-11-27 is a Friday.
+		occ, ok := Next([]Spec{mustParse(t, "Fri 23:00 4h")}, time.UTC, utc(2026, 11, 27, 20, 0))
+		if !ok || !occ.Start.Equal(utc(2026, 11, 27, 23, 0)) || !occ.End.Equal(utc(2026, 11, 28, 3, 0)) {
+			t.Errorf("got %+v, %v", occ, ok)
+		}
+	})
+	t.Run("inside a window that crosses midnight", func(t *testing.T) {
+		occ, ok := Next([]Spec{mustParse(t, "Fri 23:00 4h")}, time.UTC, utc(2026, 11, 28, 1, 0))
+		if !ok || !occ.Start.Equal(utc(2026, 12, 4, 23, 0)) {
 			t.Errorf("got %+v, %v", occ, ok)
 		}
 	})
