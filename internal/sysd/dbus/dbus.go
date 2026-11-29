@@ -14,6 +14,7 @@ import (
 	sd "github.com/coreos/go-systemd/v22/dbus"
 	godbus "github.com/godbus/dbus/v5"
 
+	"github.com/matchory/reboot-orchestrator/internal/logging"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
@@ -30,9 +31,6 @@ type systemd struct {
 // context) ends, while cleanup after a cancelled run still needs it; and Unref
 // must come from the connection that took the AddRef.
 func New(_ context.Context, log *slog.Logger) (sysd.Systemd, error) {
-	if log == nil {
-		log = slog.New(slog.DiscardHandler)
-	}
 	bus, err := godbus.ConnectSystemBus()
 	if err != nil {
 		return nil, fmt.Errorf("connecting to the system bus: %w", err)
@@ -42,7 +40,7 @@ func New(_ context.Context, log *slog.Logger) (sysd.Systemd, error) {
 		bus.Close()
 		return nil, fmt.Errorf("connecting to systemd: %w", err)
 	}
-	return &systemd{bus: bus, conn: conn, log: log}, nil
+	return &systemd{bus: bus, conn: conn, log: logging.OrDiscard(log)}, nil
 }
 
 type execStartEx struct {

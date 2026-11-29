@@ -58,7 +58,7 @@ func updateCounter(st *state.Store, rep Report, sentinelNotRequired bool) error 
 func (r *Runner) recordOutcome(st *state.Store, rep Report) {
 	o := state.Outcome{Outcome: string(rep.Outcome), Reason: rep.Reason, At: r.Clock.Now().Unix()}
 	if err := st.SetLastOutcome(o); err != nil {
-		r.log().Error("recording the outcome", "err", err)
+		r.Log.Error("recording the outcome", "err", err)
 	}
 }
 
@@ -79,21 +79,21 @@ func (r *Runner) writeMetrics(cfg config.Config, st *state.Store, rep Report) {
 		},
 	}
 	if n, err := st.ConsecutiveUnsuccessful(); err != nil {
-		r.log().Error("reading unsuccessful runs counter", "err", err)
+		r.Log.Error("reading unsuccessful runs counter", "err", err)
 	} else {
 		fams = append(fams, metrics.Gauge("reboot_orchestrator_consecutive_unsuccessful_runs", "Runs in a row that ended blocked or failed with a reboot required", float64(n)))
 	}
 	if v, err := st.Announced(); err != nil {
-		r.log().Error("reading announce time", "err", err)
+		r.Log.Error("reading announce time", "err", err)
 	} else {
 		fams = append(fams, metrics.Gauge("reboot_orchestrator_announced_timestamp_seconds", "Last announce", float64(v)))
 	}
 	if v, err := st.LastReboot(); err != nil {
-		r.log().Error("reading last reboot time", "err", err)
+		r.Log.Error("reading last reboot time", "err", err)
 	} else {
 		fams = append(fams, metrics.Gauge("reboot_orchestrator_last_reboot_timestamp_seconds", "Last reboot started", float64(v)))
 	}
 	if err := metrics.WriteTextfile(cfg.TextfileDir(r.Paths), runMetricsFile, fams); err != nil {
-		r.log().Error("writing metrics", "err", err)
+		r.Log.Error("writing metrics", "err", err)
 	}
 }

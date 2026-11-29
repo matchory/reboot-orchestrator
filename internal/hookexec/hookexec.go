@@ -19,6 +19,7 @@ import (
 
 	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/logging"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
@@ -30,13 +31,6 @@ type Exec struct {
 	Paths paths.Paths
 	Sys   sysd.Systemd
 	Log   *slog.Logger
-}
-
-func (e Exec) log() *slog.Logger {
-	if e.Log == nil {
-		return slog.New(slog.DiscardHandler)
-	}
-	return e.Log
 }
 
 // Spec is the transient unit that runs one action, "start" or "restore", of
@@ -101,7 +95,7 @@ func (e Exec) Prepare(h hook.Hook, action string) (Action, error) {
 	if errors.As(err, &lerr) {
 		// A User= that does not resolve (DynamicUser=) leaves the file root's:
 		// the member still runs and only its reason may be lost.
-		e.log().Warn("reason file left owned by root", "unit", h.Name, "err", err)
+		logging.OrDiscard(e.Log).Warn("reason file left owned by root", "unit", h.Name, "err", err)
 	} else if err != nil {
 		return Action{}, err
 	}
@@ -143,7 +137,7 @@ func (e Exec) runMember(ctx context.Context, h hook.Hook, reasonFile string) (Re
 			return Result{}, err
 		}
 		if err := e.Sys.StopUnit(ctx, h.Name); err != nil {
-			e.log().Error("stopping overrunning unit", "unit", h.Name, "err", err)
+			logging.OrDiscard(e.Log).Error("stopping overrunning unit", "unit", h.Name, "err", err)
 		}
 		e.resetFailed(ctx, h.Name)
 		return e.failed(label, h.Name, reasonFile, "killed after "+duration.Seconds(h.Timeout), false), nil
@@ -161,7 +155,7 @@ func (e Exec) runMember(ctx context.Context, h hook.Hook, reasonFile string) (Re
 
 func (e Exec) resetFailed(ctx context.Context, name string) {
 	if err := e.Sys.ResetFailed(ctx, name); err != nil {
-		e.log().Error("resetting failed unit", "unit", name, "err", err)
+		logging.OrDiscard(e.Log).Error("resetting failed unit", "unit", name, "err", err)
 	}
 }
 
@@ -180,7 +174,7 @@ func (e Exec) Restore(ctx context.Context, st *state.Store, rec state.DrainRecor
 	spec := rec.Restore
 	// Restoring matters more than the reason file, so it runs regardless.
 	if err := e.prepareReason(spec.Unit, spec.User, spec.Group); err != nil {
-		e.log().Error("preparing restore reason file", "hook", rec.Hook, "err", err)
+		logging.OrDiscard(e.Log).Error("preparing restore reason file", "hook", rec.Hook, "err", err)
 	}
 	res, err := e.runSpec(ctx, "restore", rec.Hook, spec, e.reasonPath(spec.Unit))
 	if err != nil {

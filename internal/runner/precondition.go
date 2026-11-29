@@ -26,5 +26,5 @@ func (r *Runner) runPrecondition(ctx context.Context, h hook.Hook) (stepResult, 
 }
 
 func (r *Runner) exec() hookexec.Exec {
-	return hookexec.Exec{Paths: r.Paths, Sys: r.Sys, Log: r.log()}
+	return hookexec.Exec{Paths: r.Paths, Sys: r.Sys, Log: r.Log}
 }

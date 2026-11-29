@@ -15,6 +15,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 	"github.com/matchory/reboot-orchestrator/internal/host"
+	"github.com/matchory/reboot-orchestrator/internal/logging"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -31,15 +32,15 @@ type PostBoot struct {
 	FleetLock runner.FleetLocker // nil if unconfigured
 }
 
-func (p *PostBoot) log() *slog.Logger {
-	if p.Log == nil {
-		return slog.New(slog.DiscardHandler)
-	}
-	return p.Log
+// withLog is p with a logger set, so methods log through p.Log.
+func (p *PostBoot) withLog() *PostBoot {
+	pc := *p
+	pc.Log = logging.OrDiscard(p.Log)
+	return &pc
 }
 
 func (p *PostBoot) exec() hookexec.Exec {
-	return hookexec.Exec{Paths: p.Paths, Sys: p.Sys, Log: p.log()}
+	return hookexec.Exec{Paths: p.Paths, Sys: p.Sys, Log: p.Log}
 }
 
 func (p *PostBoot) store() *state.Store {
@@ -50,6 +51,7 @@ func (p *PostBoot) store() *state.Store {
 // recorded at drain time. Failed restores are retried until HealthCheckSec.
 // It refuses while a run is in progress, whose own abort restores its drains.
 func (p *PostBoot) Restore(ctx context.Context) error {
+	p = p.withLog()
 	unlock, err := host.LockRun(p.Paths)
 	if err != nil {
 		return err
@@ -60,7 +62,7 @@ func (p *PostBoot) Restore(ctx context.Context) error {
 	cfg, err := config.Load(p.Paths)
 	if err != nil {
 		// Records carry everything a restore needs, so they still run.
-		p.log().Error("invalid config, restoring with default timeouts", "err", err)
+		p.Log.Error("invalid config, restoring with default timeouts", "err", err)
 		cfg = config.Default()
 	}
 	st := p.store()
@@ -73,7 +75,7 @@ func (p *PostBoot) Restore(ctx context.Context) error {
 		var failures []string
 		for _, rec := range slices.Backward(recs) {
 			if err := p.exec().Restore(ctx, st, rec); err != nil {
-				p.log().Error("restore failed", "hook", rec.Hook, "err", err)
+				p.Log.Error("restore failed", "hook", rec.Hook, "err", err)
 				failures = append(failures, err.Error())
 			}
 		}

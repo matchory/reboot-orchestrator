@@ -25,6 +25,7 @@ const (
 // HealthCheck proves the reboot happened and the host is healthy, records the
 // success and then releases the fleet lock. On failure the lock stays held.
 func (p *PostBoot) HealthCheck(ctx context.Context) error {
+	p = p.withLog()
 	unlock, err := host.LockRun(p.Paths)
 	if err != nil {
 		return err
@@ -87,7 +88,7 @@ func (p *PostBoot) check(ctx context.Context, cfg config.Config, st *state.Store
 		if err == nil {
 			return nil
 		}
-		p.log().Info("health check failed", "reason", err)
+		p.Log.Info("health check failed", "reason", err)
 		if rerr := p.retry(ctx, deadline); rerr != nil {
 			return fmt.Errorf("%w (%w)", err, rerr)
 		}
@@ -161,13 +162,13 @@ func (p *PostBoot) waitForNTP(ctx context.Context) error {
 	for i := 0; ; i++ {
 		synced, err := p.Sys.NTPSynchronized(ctx)
 		if err != nil {
-			p.log().Error("reading NTP sync state", "err", err)
+			p.Log.Error("reading NTP sync state", "err", err)
 		}
 		if synced {
 			return nil
 		}
 		if i == ntpWaits {
-			p.log().Warn("clock not synchronized, recording the health check time anyway")
+			p.Log.Warn("clock not synchronized, recording the health check time anyway")
 			return nil
 		}
 		if err := p.Clock.Sleep(ctx, retryInterval); err != nil {
@@ -212,6 +213,6 @@ func (p *PostBoot) writeMetrics(cfg config.Config, success bool, lastOK *int64) 
 		fams = append(fams, metrics.Gauge("reboot_orchestrator_last_health_check_success_timestamp_seconds", "Last successful health check", float64(*lastOK)))
 	}
 	if err := metrics.WriteTextfile(cfg.TextfileDir(p.Paths), metricsFile, fams); err != nil {
-		p.log().Error("writing metrics", "err", err)
+		p.Log.Error("writing metrics", "err", err)
 	}
 }

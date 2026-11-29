@@ -13,6 +13,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/host"
+	"github.com/matchory/reboot-orchestrator/internal/logging"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/sentinel"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -54,15 +55,12 @@ type run struct {
 	windowEnd   time.Time
 }
 
-func (r *Runner) log() *slog.Logger {
-	if r.Log == nil {
-		return slog.New(slog.DiscardHandler)
-	}
-	return r.Log
-}
-
 // Run never panics; the caller maps Failed to exit 1, everything else to 0.
 func (r *Runner) Run(ctx context.Context, o Options) (rep Report) {
+	// A copy with a logger set, so methods log through r.Log.
+	rc := *r
+	rc.Log = logging.OrDiscard(r.Log)
+	r = &rc
 	if o.Out == nil {
 		o.Out = io.Discard
 	}
@@ -96,7 +94,7 @@ func (r *Runner) Run(ctx context.Context, o Options) (rep Report) {
 		return rep
 	}
 	if err := updateCounter(rn.st, rep, rn.sentinelNotRequired); err != nil {
-		r.log().Error("updating unsuccessful runs counter", "err", err)
+		r.Log.Error("updating unsuccessful runs counter", "err", err)
 	}
 	// Without a valid config the TextfileDirectory is unknown; the failed unit is the signal.
 	if rn.cfgOK {
@@ -126,7 +124,7 @@ func (r *Runner) loop(ctx context.Context, rn *run) Report {
 		if next.After(rn.windowEnd.Add(-rn.cfg.CutoffDuration())) {
 			return Report{WindowClosed, rep.Reason}
 		}
-		r.log().Info("temporary failure, retrying", "reason", rep.Reason, "retry_in", interval)
+		r.Log.Info("temporary failure, retrying", "reason", rep.Reason, "retry_in", interval)
 		if err := r.Clock.Sleep(ctx, interval); err != nil {
 			return Report{Failed, "interrupted: " + err.Error()}
 		}

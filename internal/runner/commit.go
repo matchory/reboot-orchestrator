@@ -64,7 +64,7 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 			}
 		}
 		if len(problems) > 0 {
-			r.log().Error("keeping the fleet lock: the host is not back in steady state", "reason", strings.Join(problems, "; "))
+			r.Log.Error("keeping the fleet lock: the host is not back in steady state", "reason", strings.Join(problems, "; "))
 			return
 		}
 		r.releaseLock(actx, st)
@@ -74,7 +74,7 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 		if err := r.FleetLock.PreReboot(ctx); err != nil {
 			// A lost answer may have left the lock taken; releasing one not held is harmless.
 			if err := r.FleetLock.SteadyState(context.WithoutCancel(ctx)); err != nil {
-				r.log().Error("releasing fleet lock after a failed acquire", "err", err)
+				r.Log.Error("releasing fleet lock after a failed acquire", "err", err)
 			}
 			return tempFail, Report{Blocked, "fleet lock: " + lockReason(err)}
 		}
@@ -103,7 +103,7 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 		restores = append(restores, func(ctx context.Context) error {
 			err := r.exec().Restore(ctx, st, rec)
 			if err != nil {
-				r.log().Error("restore failed", "hook", h.Name, "err", err)
+				r.Log.Error("restore failed", "hook", h.Name, "err", err)
 			}
 			return err
 		})
@@ -156,7 +156,7 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	// Once written, these records must be undone unless the reboot happens.
 	undo := func(reason string) (stepResult, Report) {
 		if err := st.SetRebootRecord(prev); err != nil {
-			r.log().Error("restoring the reboot records", "err", err)
+			r.Log.Error("restoring the reboot records", "err", err)
 		}
 		return refuse(reason)
 	}
@@ -175,7 +175,7 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 func (r *Runner) restart(ctx context.Context, units []string) error {
 	err := r.Sys.StartUnits(context.WithoutCancel(ctx), units)
 	if err != nil {
-		r.log().Error("restarting stopped units", "err", err)
+		r.Log.Error("restarting stopped units", "err", err)
 	}
 	return err
 }
@@ -183,11 +183,11 @@ func (r *Runner) restart(ctx context.Context, units []string) error {
 // releaseLock keeps the lock record when the release fails: the lock is still held.
 func (r *Runner) releaseLock(ctx context.Context, st *state.Store) {
 	if err := r.FleetLock.SteadyState(ctx); err != nil {
-		r.log().Error("releasing fleet lock", "err", err)
+		r.Log.Error("releasing fleet lock", "err", err)
 		return
 	}
 	if err := st.ClearLockHeld(); err != nil {
-		r.log().Error("clearing fleet lock record", "err", err)
+		r.Log.Error("clearing fleet lock record", "err", err)
 	}
 }
 
