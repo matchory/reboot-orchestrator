@@ -203,3 +203,20 @@ func TestDrainsEqualSeqOrderedByName(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestLastOutcome(t *testing.T) {
+	s := &Store{Dir: filepath.Join(t.TempDir(), "state")}
+	if _, ok, err := s.LastOutcome(); ok || err != nil {
+		t.Fatalf("absent: %v %v", ok, err)
+	}
+	want := Outcome{Outcome: "blocked", Reason: "a \"quoted\"\nreason", At: 1767315000}
+	must(t, s.SetLastOutcome(want))
+	got, ok, err := s.LastOutcome()
+	if err != nil || !ok || got != want {
+		t.Fatalf("got %+v %v %v", got, ok, err)
+	}
+	must(t, os.WriteFile(filepath.Join(s.Dir, "last_outcome"), []byte("{"), 0o644))
+	if _, _, err := s.LastOutcome(); err == nil {
+		t.Fatal("corrupt: no error")
+	}
+}

@@ -100,6 +100,8 @@ func (r *Runner) Run(ctx context.Context, o Options) (rep Report) {
 	// Without a valid config the TextfileDirectory is unknown; the failed unit is the signal.
 	if rn.cfgOK {
 		r.writeMetrics(rn.cfg, rn.st, rep)
+	} else {
+		r.recordOutcome(rn.st, rep)
 	}
 	return rep
 }

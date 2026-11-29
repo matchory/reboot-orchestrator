@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
+	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
@@ -67,4 +68,23 @@ func loadCfg(t *testing.T, e *env) config.Config {
 		t.Fatal(err)
 	}
 	return cfg
+}
+
+func TestOutcomeKeptInStateWithoutMetrics(t *testing.T) {
+	e := newEnv(t)
+	e.config("[Reboot]\nMaintenanceWindow=01:00 3h\nRequireHooks=drain\n")
+	want(t, e.run(Options{}), Blocked, "RequireHooks=drain but there is no drain hook")
+	got, ok, err := e.store().LastOutcome()
+	if err != nil || !ok || got != (state.Outcome{Outcome: "blocked", Reason: "RequireHooks=drain but there is no drain hook", At: e.clock.T.Unix()}) {
+		t.Fatalf("got %+v %v %v", got, ok, err)
+	}
+	e.config("[Reboot]\nBogus=1\n")
+	e.run(Options{})
+	if got, _, _ := e.store().LastOutcome(); got.Outcome != "failed" || !strings.HasPrefix(got.Reason, "invalid config: ") {
+		t.Fatalf("invalid config: %+v", got)
+	}
+	e.run(Options{DryRun: true})
+	if got, _, _ := e.store().LastOutcome(); got.Outcome != "failed" {
+		t.Fatalf("dry run recorded: %+v", got)
+	}
 }

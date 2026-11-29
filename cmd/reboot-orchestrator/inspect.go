@@ -125,9 +125,14 @@ func windowLine(cfg config.Config, cfgErr error, now time.Time) string {
 	return "none"
 }
 
-// lastOutcome reads the last run's record back from the metrics file `run`
-// wrote; there is no other place it is kept.
+// lastOutcome reads the last run's record from the state, else (state from
+// before it was kept there) from the metrics file `run` wrote.
 func lastOutcome(env *cliEnv, cfg config.Config, cfgErr error) string {
+	if o, ok, err := env.store().LastOutcome(); err != nil {
+		return "unknown (" + err.Error() + ")"
+	} else if ok {
+		return fmt.Sprintf("%s (%s) at %s", o.Outcome, o.Reason, stamp(o.At))
+	}
 	if cfgErr != nil || cfg.TextfileDirectory == "" {
 		return "unknown (no metrics file)"
 	}

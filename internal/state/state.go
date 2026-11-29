@@ -28,6 +28,14 @@ type DrainRecord struct {
 	Restore sysd.ExecSpec
 }
 
+// Outcome is how the last run ended, kept for `status` whether or not
+// metrics are written.
+type Outcome struct {
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason"`
+	At      int64  `json:"at"`
+}
+
 type pauseRecord struct {
 	Reason string `json:"reason"`
 	Since  int64  `json:"since"`
@@ -172,6 +180,25 @@ func (s *Store) Pause(reason string, now int64) error {
 }
 
 func (s *Store) Unpause() error { return s.remove("paused") }
+
+func (s *Store) LastOutcome() (o Outcome, ok bool, err error) {
+	data, ok, err := s.read("last_outcome")
+	if err != nil || !ok {
+		return Outcome{}, false, err
+	}
+	if err := json.Unmarshal(data, &o); err != nil {
+		return Outcome{}, false, fmt.Errorf("state file last_outcome: %w", err)
+	}
+	return o, true, nil
+}
+
+func (s *Store) SetLastOutcome(o Outcome) error {
+	data, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(s.path("last_outcome"), data)
+}
 
 func (s *Store) AddDrain(r DrainRecord) error {
 	if !hookName.MatchString(r.Hook) {

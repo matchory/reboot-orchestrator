@@ -62,7 +62,17 @@ func updateCounter(st *state.Store, rep Report, sentinelNotRequired bool) error 
 	return nil
 }
 
+func (r *Runner) recordOutcome(st *state.Store, rep Report) {
+	o := state.Outcome{Outcome: string(rep.Outcome), Reason: rep.Reason, At: r.Clock.Now().Unix()}
+	if err := st.SetLastOutcome(o); err != nil {
+		r.log().Error("recording the outcome", "err", err)
+	}
+}
+
+// writeMetrics also records the outcome in the state, where `status` finds
+// it when metrics are off.
 func (r *Runner) writeMetrics(cfg config.Config, st *state.Store, rep Report) {
+	r.recordOutcome(st, rep)
 	gauge := func(name, help string, v float64) metrics.Family {
 		return metrics.Family{Name: name, Help: help, Samples: []metrics.Sample{{Name: name, Value: v}}}
 	}

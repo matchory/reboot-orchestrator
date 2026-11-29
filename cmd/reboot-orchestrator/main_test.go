@@ -191,6 +191,29 @@ fleet lock: held since 2026-01-02T01:00:00Z
 	}
 }
 
+func TestStatusLastOutcomeFromState(t *testing.T) {
+	e := newTenv(t)
+	// Metrics off: the state record alone carries the last outcome, and it
+	// wins over a stale metrics file.
+	e.write(textfileDir+"/reboot-orchestrator-run.prom",
+		`reboot_orchestrator_last_outcome{outcome="paused",reason="old"} 1`+"\n")
+	if err := e.store().SetLastOutcome(state.Outcome{Outcome: "rebooting", Reason: "rebooting now", At: 1767315000}); err != nil {
+		t.Fatal(err)
+	}
+	for _, conf := range []string{
+		"[Reboot]\nMaintenanceWindow=01:00 3h\n[Metrics]\nTextfileDirectory=" + textfileDir + "\n",
+		"[Reboot]\nMaintenanceWindow=01:00 3h\n",
+	} {
+		e.write(e.env.Paths.ConfigFile(), conf)
+		if code := e.do("status"); code != 0 {
+			t.Fatalf("exit %d: %s", code, e.stderr.String())
+		}
+		if !strings.Contains(e.stdout.String(), "last outcome: rebooting (rebooting now) at 2026-01-02T00:50:00Z\n") {
+			t.Errorf("got:\n%s", e.stdout.String())
+		}
+	}
+}
+
 func TestStatusIdle(t *testing.T) {
 	e := newTenv(t)
 	e.sys.TimerOn = false
