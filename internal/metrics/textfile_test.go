@@ -71,3 +71,35 @@ func TestWriteTextfileAtomic(t *testing.T) {
 		t.Fatalf("entries: %v", entries)
 	}
 }
+
+func TestWriteTextfileRejectsInvalidInput(t *testing.T) {
+	ok := Family{Name: "good_name", Help: "h", Samples: []Sample{{Name: "good_name", Labels: [][2]string{{"l", "v"}}}}}
+	withSample := func(name string, labels [][2]string) Family {
+		return Family{Name: "good_name", Help: "h", Samples: []Sample{{Name: name, Labels: labels}}}
+	}
+	cases := map[string]struct {
+		file string
+		fams []Family
+	}{
+		"file with separator": {"a/b.prom", []Family{ok}},
+		"file dot":            {".", []Family{ok}},
+		"file dotdot":         {"..", []Family{ok}},
+		"file empty":          {"", []Family{ok}},
+		"family name":         {"f.prom", []Family{{Name: "bad name", Help: "h"}}},
+		"sample name":         {"f.prom", []Family{withSample("1bad", nil)}},
+		"label name":          {"f.prom", []Family{withSample("good_name", [][2]string{{"bad-label", "v"}})}},
+		"label with colon":    {"f.prom", []Family{withSample("good_name", [][2]string{{"a:b", "v"}})}},
+	}
+	for name, c := range cases {
+		dir := t.TempDir()
+		if err := WriteTextfile(dir, c.file, c.fams); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("%s: wrote %v", name, entries)
+		}
+	}
+	if err := WriteTextfile(t.TempDir(), "f.prom", []Family{withSample("a:b_c", [][2]string{{"_l1", "v"}})}); err != nil {
+		t.Fatal(err)
+	}
+}

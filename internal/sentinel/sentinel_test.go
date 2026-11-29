@@ -90,3 +90,10 @@ func TestUpdateSinceKeepsFirstSighting(t *testing.T) {
 		t.Fatalf("since = %d", v)
 	}
 }
+
+func TestSentinelNilRunWithCommandErrors(t *testing.T) {
+	_, err := Check(context.Background(), paths.Paths{Root: t.TempDir()}, nil, []string{"/bin/check"}, nil)
+	if err == nil {
+		t.Fatal("no error")
+	}
+}

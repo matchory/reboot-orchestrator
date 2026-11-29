@@ -58,6 +58,16 @@ func writeAtomic(path string, data []byte) error {
 	}
 	if err != nil {
 		os.Remove(f.Name())
+		return err
+	}
+	// The rename must be durable: this is written right before reboots.
+	d, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
 	}
 	return err
 }
@@ -161,34 +171,22 @@ func (s *Store) Pause(reason string, now int64) error {
 
 func (s *Store) Unpause() error { return s.remove("paused") }
 
-func (s *Store) drainPath(hook string) (string, error) {
-	if !hookName.MatchString(hook) {
-		return "", fmt.Errorf("invalid hook name %q", hook)
-	}
-	return s.path(filepath.Join("drained", hook)), nil
-}
-
 func (s *Store) AddDrain(r DrainRecord) error {
-	path, err := s.drainPath(r.Hook)
-	if err != nil {
-		return err
+	if !hookName.MatchString(r.Hook) {
+		return fmt.Errorf("invalid hook name %q", r.Hook)
 	}
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}
-	return writeAtomic(path, data)
+	return writeAtomic(s.path(filepath.Join("drained", r.Hook)), data)
 }
 
 func (s *Store) RemoveDrain(hook string) error {
-	path, err := s.drainPath(hook)
-	if err != nil {
-		return err
+	if !hookName.MatchString(hook) {
+		return fmt.Errorf("invalid hook name %q", hook)
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
+	return s.remove(filepath.Join("drained", hook))
 }
 
 // Drains returns the records by Seq ascending.
@@ -216,6 +214,6 @@ func (s *Store) Drains() ([]DrainRecord, error) {
 		}
 		out = append(out, r)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
 	return out, nil
 }

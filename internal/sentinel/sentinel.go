@@ -35,6 +35,9 @@ func Check(ctx context.Context, p paths.Paths, sentinelPaths []string, command [
 	if len(command) == 0 {
 		return NotRequired, nil
 	}
+	if run == nil {
+		return NotRequired, errors.New("sentinel command set but no runner given")
+	}
 	code, err := run(ctx, command)
 	if err != nil {
 		return NotRequired, fmt.Errorf("sentinel command: %w", err)

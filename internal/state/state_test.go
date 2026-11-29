@@ -186,3 +186,15 @@ func TestPauseUnpause(t *testing.T) {
 		t.Fatal("still paused")
 	}
 }
+
+func TestDrainsEqualSeqOrderedByName(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	for _, h := range []string{"c.hook", "a.hook", "b.hook"} {
+		must(t, s.AddDrain(DrainRecord{Hook: h, Seq: 1}))
+	}
+	got, err := s.Drains()
+	must(t, err)
+	if len(got) != 3 || got[0].Hook != "a.hook" || got[1].Hook != "b.hook" || got[2].Hook != "c.hook" {
+		t.Fatalf("got %+v", got)
+	}
+}

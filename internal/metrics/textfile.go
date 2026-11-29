@@ -3,9 +3,11 @@ package metrics
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -23,6 +25,8 @@ type Family struct {
 }
 
 var (
+	metricName   = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*$`)
+	labelName    = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 	labelEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 	helpEscaper  = strings.NewReplacer(`\`, `\\`, "\n", `\n`)
 )
@@ -30,6 +34,24 @@ var (
 // WriteTextfile is a no-op when dir is empty or missing. The file appears
 // atomically so a scrape never reads a partial one.
 func WriteTextfile(dir, file string, fams []Family) error {
+	if file == "" || file == "." || file == ".." || filepath.Base(file) != file {
+		return fmt.Errorf("invalid textfile name %q", file)
+	}
+	for _, f := range fams {
+		if !metricName.MatchString(f.Name) {
+			return fmt.Errorf("invalid metric name %q", f.Name)
+		}
+		for _, s := range f.Samples {
+			if !metricName.MatchString(s.Name) {
+				return fmt.Errorf("invalid metric name %q", s.Name)
+			}
+			for _, l := range s.Labels {
+				if !labelName.MatchString(l[0]) {
+					return fmt.Errorf("invalid label name %q", l[0])
+				}
+			}
+		}
+	}
 	if dir == "" {
 		return nil
 	}
