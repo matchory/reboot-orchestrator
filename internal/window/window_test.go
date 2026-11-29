@@ -132,3 +132,21 @@ func TestParseWeekdayWrap(t *testing.T) {
 		t.Errorf("got %v", sp.Weekdays)
 	}
 }
+
+func TestOnCalendarWeekdayNormalisation(t *testing.T) {
+	for in, want := range map[string]string{
+		"Sat..Mon 01:00 1h":     "Mon,Sat,Sun *-*-* 01:00:00 UTC",
+		"Sat,Sun 01:00 1h":      "Sat,Sun *-*-* 01:00:00 UTC",
+		"Mon..Wed,Fri 01:00 1h": "Mon..Wed,Fri *-*-* 01:00:00 UTC",
+	} {
+		if got := OnCalendar(mustParse(t, in), time.UTC); got != want {
+			t.Errorf("OnCalendar(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestOnCalendarNilLocation(t *testing.T) {
+	if got := OnCalendar(mustParse(t, "01:00 1h"), nil); got != "*-*-* 01:00:00 UTC" {
+		t.Errorf("got %q", got)
+	}
+}
