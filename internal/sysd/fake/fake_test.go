@@ -22,7 +22,9 @@ func TestFakeRecordsCalls(t *testing.T) {
 	if _, err := f.StopBatch(ctx, []string{"b", "a"}); err != nil {
 		t.Fatal(err)
 	}
-	f.StartUnits(ctx, []string{"a", "b"})
+	if err := f.StartUnits(ctx, []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.Reboot(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +180,9 @@ func TestStartUnitsRestoresLiveState(t *testing.T) {
 	if s, _ := f.StopBatch(ctx, []string{"a"}); !reflect.DeepEqual(s, []string{"a"}) {
 		t.Fatalf("first stop = %v", s)
 	}
-	f.StartUnits(ctx, []string{"a"})
+	if err := f.StartUnits(ctx, []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
 	if u, _ := f.Unit(ctx, "a"); u.ActiveState != "active" {
 		t.Fatalf("after start = %+v", u)
 	}
@@ -225,5 +229,16 @@ func TestStartUnitWaitResult(t *testing.T) {
 	}
 	if u, _ := f.Unit(ctx, "keep"); !u.RemainAfterExit {
 		t.Errorf("RemainAfterExit not carried: %+v", u)
+	}
+}
+
+func TestStartUnitsReportsUnitsNotActive(t *testing.T) {
+	f := &fake.Systemd{StartState: map[string]string{"bad": "failed"}}
+	err := f.StartUnits(context.Background(), []string{"good", "bad"})
+	if err == nil || err.Error() != "bad: failed" {
+		t.Fatalf("err = %v", err)
+	}
+	if got := f.CallLog(); !reflect.DeepEqual(got, []string{"start good", "start bad"}) {
+		t.Fatalf("calls = %q", got)
 	}
 }

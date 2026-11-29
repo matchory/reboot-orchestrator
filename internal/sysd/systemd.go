@@ -62,8 +62,9 @@ type Systemd interface {
 	// were active before and are now inactive or failed. On an error, stopped
 	// also holds the units whose stop may still be under way.
 	StopBatch(ctx context.Context, units []string) (stopped []string, err error)
-	// StartUnits starts units best effort and logs failures.
-	StartUnits(ctx context.Context, units []string)
+	// StartUnits starts every unit, waits for the start jobs and returns an
+	// error naming each unit that did not come back active.
+	StartUnits(ctx context.Context, units []string) error
 	FailedServices(ctx context.Context) ([]string, error)
 	TimerEnabledActive(ctx context.Context, name string) (bool, error)
 	Inhibitors(ctx context.Context) ([]Inhibitor, error)

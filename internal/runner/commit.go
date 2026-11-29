@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
@@ -37,13 +38,39 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 		return stop, Report{Failed, "reading recorded boot id: " + err.Error()}
 	}
 
-	var undo []func(context.Context)
-	// The undo must finish even when the run is being cancelled.
-	abort := func() {
+	var restores []func(context.Context) error
+	lockTaken := false
+	// abort restores the drains, most recent first, and releases the fleet
+	// lock only when the host is back as the run found it (restartErr says
+	// whether the stopped units came back); otherwise the lock stays held, as
+	// after a failed health check. It must finish even when the run is being
+	// cancelled.
+	abort := func(restartErr error) {
 		actx := context.WithoutCancel(ctx)
-		for _, u := range slices.Backward(undo) {
-			u(actx)
+		var problems []string
+		if restartErr != nil {
+			problems = append(problems, "restarting stopped units: "+restartErr.Error())
 		}
+		for _, restore := range slices.Backward(restores) {
+			if err := restore(actx); err != nil {
+				problems = append(problems, err.Error())
+			}
+		}
+		if !lockTaken {
+			return
+		}
+		if len(problems) == 0 {
+			if left, err := st.Drains(); err != nil {
+				problems = append(problems, "reading drain records: "+err.Error())
+			} else if len(left) > 0 {
+				problems = append(problems, "drain records remain")
+			}
+		}
+		if len(problems) > 0 {
+			r.log().Error("keeping the fleet lock: the host is not back in steady state", "reason", strings.Join(problems, "; "))
+			return
+		}
+		r.releaseLock(actx, st)
 	}
 
 	if r.FleetLock != nil {
@@ -54,9 +81,9 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 			}
 			return tempFail, Report{Blocked, "fleet lock: " + lockReason(err)}
 		}
-		undo = append(undo, func(ctx context.Context) { r.releaseLock(ctx, st) })
+		lockTaken = true
 		if err := st.SetLockHeld(r.Clock.Now().Unix()); err != nil {
-			abort()
+			abort(nil)
 			return stop, Report{Failed, "recording fleet lock: " + err.Error()}
 		}
 	}
@@ -64,28 +91,30 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	for i, h := range drains {
 		rec := state.DrainRecord{Hook: h.Name, Seq: i, Restore: r.exec().Spec(h, "restore", h.ExecRestore, cfg.Timeouts.Drain)}
 		if err := st.AddDrain(rec); err != nil {
-			abort()
+			abort(nil)
 			return stop, Report{Failed, fmt.Sprintf("drain %s: recording: %v", h.Name, err)}
 		}
 		// A failed restore keeps its record, so it is retried after boot.
-		undo = append(undo, func(ctx context.Context) {
-			if err := r.exec().Restore(ctx, st, rec); err != nil {
+		restores = append(restores, func(ctx context.Context) error {
+			err := r.exec().Restore(ctx, st, rec)
+			if err != nil {
 				r.log().Error("restore failed", "hook", h.Name, "err", err)
 			}
+			return err
 		})
 		if res, rep := r.runDrain(ctx, cfg, h); res != proceed {
-			abort()
+			abort(nil)
 			return res, rep
 		}
 	}
 
 	if err := st.SetAnnounced(r.Clock.Now().Unix()); err != nil {
-		abort()
+		abort(nil)
 		return stop, Report{Failed, "recording announce: " + err.Error()}
 	}
 	r.writeMetrics(cfg, st, Report{Announced, "gates passed"})
 	if err := r.Clock.Sleep(ctx, cfg.PreRebootDelay); err != nil {
-		abort()
+		abort(nil)
 		return stop, Report{Failed, "interrupted: " + err.Error()}
 	}
 
@@ -93,16 +122,14 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 	if units := stopUnits(stops); len(units) > 0 {
 		stopped, err = r.Sys.StopBatch(ctx, units)
 		if err != nil {
-			r.Sys.StartUnits(context.WithoutCancel(ctx), stopped)
-			abort()
+			abort(r.restart(ctx, stopped))
 			return stop, Report{Failed, "stop failed: " + err.Error()}
 		}
 	}
 
 	refuse := func(reason string) (stepResult, Report) {
 		r.undoRebootRecords(st, prevReboot, prevCounter, prevBootID)
-		r.Sys.StartUnits(context.WithoutCancel(ctx), stopped)
-		abort()
+		abort(r.restart(ctx, stopped))
 		return stop, Report{Failed, reason}
 	}
 	if err := st.SetBootID(bootID); err != nil {
@@ -150,6 +177,16 @@ func (r *Runner) runDrain(ctx context.Context, cfg config.Config, h hook.Hook) (
 		return stop, Report{Failed, x.Reason(string(hook.Drain), h.Name, reasonFile, fmt.Sprintf("exited %d", res.ExitCode))}
 	}
 	return proceed, Report{}
+}
+
+// restart starts the units the stop batch stopped, even when the run is being
+// cancelled.
+func (r *Runner) restart(ctx context.Context, units []string) error {
+	err := r.Sys.StartUnits(context.WithoutCancel(ctx), units)
+	if err != nil {
+		r.log().Error("restarting stopped units", "err", err)
+	}
+	return err
 }
 
 // releaseLock keeps the lock record when the release fails: the lock is still held.

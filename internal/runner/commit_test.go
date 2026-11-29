@@ -458,3 +458,75 @@ func TestCancelBeforeRebootRestores(t *testing.T) {
 		t.Fatalf("drain records %v", d)
 	}
 }
+
+func TestFailedRestoreKeepsFleetLock(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	fl := &fakeLock{}
+	e.fleet = fl
+	e.sys.Results = map[string][]sysd.ExecResult{drainUnit: {{ExitCode: 3}}, restoreUnit: {{ExitCode: 1}}}
+	want(t, e.run(Options{}), Failed, "drain d.hook exited 3")
+	if !slices.Equal(fl.calls, []string{"pre-reboot"}) {
+		t.Fatalf("lock calls %v", fl.calls)
+	}
+	if _, ok, err := e.store().LockHeld(); err != nil || !ok {
+		t.Fatalf("lock record cleared: %v", err)
+	}
+	if d := e.drainHooks(); !slices.Equal(d, []string{"d.hook"}) {
+		t.Fatalf("drain records %v", d)
+	}
+	if !strings.Contains(e.log.String(), "keeping the fleet lock") {
+		t.Fatalf("log %s", e.log.String())
+	}
+}
+
+func TestUnitNotRestartedKeepsFleetLock(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*env)
+	}{
+		{"stop failed", func(e *env) { e.sys.StopBatchFails = true }},
+		{"reboot refused", func(e *env) { e.sys.RebootErr = errors.New("access denied") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.hook("d.hook", drainHook)
+			e.hook("s.hook", stopHook)
+			fl := &fakeLock{}
+			e.fleet = fl
+			e.sys.StartState = map[string]string{"pg.service": "failed"}
+			tc.setup(e)
+			if r := e.run(Options{}); r.Outcome != Failed {
+				t.Fatalf("got %+v", r)
+			}
+			if len(e.calls("start pg.service")) != 1 || len(e.calls("run "+restoreUnit)) != 1 {
+				t.Fatalf("calls %v", e.sys.CallLog())
+			}
+			if !slices.Equal(fl.calls, []string{"pre-reboot"}) {
+				t.Fatalf("lock calls %v", fl.calls)
+			}
+			if _, ok, err := e.store().LockHeld(); err != nil || !ok {
+				t.Fatalf("lock record cleared: %v", err)
+			}
+			if !strings.Contains(e.log.String(), "pg.service") {
+				t.Fatalf("log %s", e.log.String())
+			}
+		})
+	}
+}
+
+func TestUnitsRestartedReleasesFleetLock(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.hook("s.hook", stopHook)
+	fl := &fakeLock{}
+	e.fleet = fl
+	e.sys.RebootErr = errors.New("access denied")
+	want(t, e.run(Options{}), Failed, "reboot refused: access denied")
+	if !slices.Equal(fl.calls, []string{"pre-reboot", "steady-state"}) {
+		t.Fatalf("lock calls %v", fl.calls)
+	}
+	if _, ok, err := e.store().LockHeld(); err != nil || ok {
+		t.Fatalf("lock record kept: %v", err)
+	}
+}

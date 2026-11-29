@@ -388,7 +388,7 @@ func TestQueries(t *testing.T) {
 	unit(t, "busy.service", "[Service]\nExecStart=/bin/sleep infinity\n")
 	unit(t, "tick.timer", "[Timer]\nOnCalendar=hourly\n[Install]\nWantedBy=timers.target\n")
 	unit(t, "tick.service", "[Service]\nExecStart=/bin/true\n")
-	unit(t, "broken.service", "[Service]\nExecStart=/bin/false\n")
+	unit(t, "broken.service", "[Service]\nType=oneshot\nExecStart=/bin/false\n")
 	sh(t, "systemctl start busy.service; systemctl start broken.service || true")
 
 	if got, err := s.ActiveUnits(ctx, []string{"bus*.service"}); err != nil || !slices.Equal(got, []string{"busy.service"}) {
@@ -410,8 +410,13 @@ func TestQueries(t *testing.T) {
 	if err := s.StopUnit(ctx, "busy.service"); err != nil {
 		t.Fatal(err)
 	}
-	s.StartUnits(ctx, []string{"busy.service"})
-	sh(t, "for i in $(seq 50); do systemctl is-active -q busy.service && exit 0; sleep 0.1; done; exit 1")
+	if err := s.StartUnits(ctx, []string{"busy.service"}); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, "systemctl is-active -q busy.service")
+	if err := s.StartUnits(ctx, []string{"busy.service", "broken.service"}); err == nil || !strings.Contains(err.Error(), "broken.service") || strings.Contains(err.Error(), "busy.service") {
+		t.Fatalf("start with a failing unit: %v", err)
+	}
 	if _, err := s.NTPSynchronized(ctx); err != nil {
 		t.Fatal(err)
 	}

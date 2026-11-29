@@ -325,12 +325,40 @@ func (s *systemd) StopBatch(ctx context.Context, units []string) ([]string, erro
 	return active, nil
 }
 
-func (s *systemd) StartUnits(ctx context.Context, units []string) {
+// StartUnits queues every start job before waiting, so systemd orders them by
+// the units' own dependencies.
+func (s *systemd) StartUnits(ctx context.Context, units []string) error {
+	var errs []error
+	chs := map[string]chan string{}
 	for _, u := range units {
-		if _, err := s.conn.StartUnitContext(ctx, u, "replace", nil); err != nil {
-			s.log.Error("starting unit", "unit", u, "err", err)
+		ch := make(chan string, 1)
+		if _, err := s.conn.StartUnitContext(ctx, u, "replace", ch); err != nil {
+			errs = append(errs, fmt.Errorf("starting %s: %w", u, err))
+			continue
+		}
+		chs[u] = ch
+	}
+	for _, u := range units {
+		ch, ok := chs[u]
+		if !ok {
+			continue
+		}
+		r, err := wait(ctx, ch)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("starting %s: %w", u, err))
+			continue
+		}
+		if r != "done" {
+			errs = append(errs, fmt.Errorf("starting %s: job %s", u, r))
+			continue
+		}
+		if st, err := s.activeState(ctx, u); err != nil {
+			errs = append(errs, fmt.Errorf("starting %s: %w", u, err))
+		} else if st != "active" && st != "reloading" {
+			errs = append(errs, fmt.Errorf("starting %s: %s", u, st))
 		}
 	}
+	return errors.Join(errs...)
 }
 
 func names(us []sd.UnitStatus) []string {
