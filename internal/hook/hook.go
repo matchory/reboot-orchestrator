@@ -29,7 +29,7 @@ type Hook struct {
 
 	ExecStart, ExecRestore []string
 	Unit                   string
-	Timeout                time.Duration // 0 = phase ceiling
+	Timeout                time.Duration // LoadHooks fills in the phase ceiling when unset
 	After, Before          []string
 
 	EnvironmentFile, User, Group string

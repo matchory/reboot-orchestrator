@@ -12,12 +12,11 @@ import (
 )
 
 func (r *Runner) runPrecondition(ctx context.Context, cfg config.Config, h hook.Hook) (stepResult, Report) {
-	ceiling := cfg.Timeouts.Precondition
 	if h.FromTarget {
-		return r.runPreconditionUnit(ctx, h.Name, h.User, ceiling)
+		return r.runPreconditionUnit(ctx, h.Name, h.User, h.Timeout)
 	}
 	x := r.exec()
-	spec := x.Spec(h, "start", h.ExecStart, ceiling)
+	spec := x.Spec(h, "start", h.ExecStart)
 	reasonFile, err := x.PrepareReason(spec.Unit, h.User, h.Group)
 	if err != nil {
 		return stop, Report{Blocked, fmt.Sprintf("precondition %s: %v", h.Name, err)}

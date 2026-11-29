@@ -40,14 +40,9 @@ func (e Exec) log() *slog.Logger {
 	return e.Log
 }
 
-// Spec is the transient unit that runs one action of a .hook file, its
-// timeout capped by the phase's ceiling.
-func (e Exec) Spec(h hook.Hook, action string, argv []string, ceiling time.Duration) sysd.ExecSpec {
+// Spec is the transient unit that runs one action of a .hook file.
+func (e Exec) Spec(h hook.Hook, action string, argv []string) sysd.ExecSpec {
 	unit := hook.TransientUnitName(h.Phase, action, h.Name)
-	timeout := ceiling
-	if h.Timeout > 0 && h.Timeout < ceiling {
-		timeout = h.Timeout
-	}
 	return sysd.ExecSpec{
 		Unit: unit,
 		Argv: argv,
@@ -59,7 +54,7 @@ func (e Exec) Spec(h hook.Hook, action string, argv []string, ceiling time.Durat
 		EnvironmentFile: h.EnvironmentFile,
 		User:            h.User,
 		Group:           h.Group,
-		Timeout:         timeout,
+		Timeout:         h.Timeout,
 		StateDirectory:  "reboot-orchestrator/hooks/" + h.Name,
 	}
 }

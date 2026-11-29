@@ -9,6 +9,7 @@ import (
 
 	"github.com/matchory/reboot-orchestrator/internal/cmdline"
 	"github.com/matchory/reboot-orchestrator/internal/duration"
+	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/unitfile"
 	"github.com/matchory/reboot-orchestrator/internal/window"
@@ -24,7 +25,7 @@ type Config struct {
 	RequireHooks       []string
 	SentinelPaths      []string
 	SentinelCommand    []string
-	Timeouts           struct{ Precondition, Drain, Health, HealthCheck time.Duration }
+	Timeouts           Timeouts
 	FailOnFailedUnits  bool
 	FleetLock          struct {
 		URL              string
@@ -32,6 +33,14 @@ type Config struct {
 		LockReleaseDelay time.Duration
 	}
 	TextfileDirectory string
+}
+
+type Timeouts struct{ Precondition, Drain, Health, HealthCheck time.Duration }
+
+// Ceilings are the per-phase limits a hook's TimeoutSec= may not exceed, and
+// its timeout when it sets none. Stop hooks have none.
+func (t Timeouts) Ceilings() map[hook.Phase]time.Duration {
+	return map[hook.Phase]time.Duration{hook.Precondition: t.Precondition, hook.Drain: t.Drain, hook.Health: t.Health}
 }
 
 var groupRe = regexp.MustCompile(`^[a-zA-Z0-9.-]+$`)

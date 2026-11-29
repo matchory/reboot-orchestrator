@@ -141,13 +141,12 @@ func (p *PostBoot) attempt(ctx context.Context, cfg config.Config, st *state.Sto
 }
 
 func (p *PostBoot) runHealth(ctx context.Context, x hookexec.Exec, cfg config.Config, h hook.Hook) error {
-	ceiling := cfg.Timeouts.Health
 	if h.FromTarget {
 		reasonFile, err := x.PrepareMemberReason(h.Name, h.User)
 		if err != nil {
 			return fmt.Errorf("health %s: %w", h.Name, err)
 		}
-		res, err := x.RunMember(ctx, h.Name, ceiling)
+		res, err := x.RunMember(ctx, h.Name, h.Timeout)
 		if err != nil {
 			return fmt.Errorf("health %s: %w", h.Name, err)
 		}
@@ -156,7 +155,7 @@ func (p *PostBoot) runHealth(ctx context.Context, x hookexec.Exec, cfg config.Co
 		}
 		return nil
 	}
-	spec := x.Spec(h, "start", h.ExecStart, ceiling)
+	spec := x.Spec(h, "start", h.ExecStart)
 	reasonFile, err := x.PrepareReason(spec.Unit, h.User, h.Group)
 	if err != nil {
 		return fmt.Errorf("health %s: %w", h.Name, err)

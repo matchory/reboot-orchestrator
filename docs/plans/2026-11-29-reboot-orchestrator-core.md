@@ -147,7 +147,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 - Consumes: `unitfile.Load`, `unitfile.List`, `config.ParseDuration`, `paths.Paths`.
 - Produces:
   - `type Phase string` with constants `Precondition="precondition"`, `Drain="drain"`, `Stop="stop"`, `Health="health"`.
-  - `type Hook struct { Name string /* "x.hook" or a unit name for target members */; Phase Phase; Description string; ExecStart, ExecRestore []string; Unit string; Timeout time.Duration /* 0 = phase ceiling */; After, Before []string; EnvironmentFile, User, Group string; FromTarget bool; Sources []string }`
+  - `type Hook struct { Name string /* "x.hook" or a unit name for target members */; Phase Phase; Description string; ExecStart, ExecRestore []string; Unit string; Timeout time.Duration /* LoadHooks fills in the phase ceiling when unset */; After, Before []string; EnvironmentFile, User, Group string; FromTarget bool; Sources []string }`
   - `func SplitCommand(s string) ([]string, error)` — whitespace-separated words; `'…'` literal; `"…"` with escapes `\\ \" \' \n \t \$`; backslash escapes outside quotes; unterminated quote ⇒ error; empty ⇒ error. `$` and `%` stay literal.
   - `func Parse(f *unitfile.File, ceilings map[Phase]time.Duration) (Hook, error)` — validates §7.3's table: required keys per phase, keys not allowed in a phase, `TimeoutSec` above the ceiling, unknown keys/sections, only section `[Hook]`.
   - `type Discovery struct { Hooks []Hook; Skipped []string /* condition false */ }`

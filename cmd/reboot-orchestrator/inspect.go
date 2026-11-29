@@ -191,7 +191,7 @@ func verifyAll(ctx context.Context, env *cliEnv) []error {
 	if err != nil {
 		errs = append(errs, err)
 		// Without systemd the target members cannot be listed; the files still can.
-		_, err = hook.Discover(env.Paths, hookCeilings(cfg))
+		_, err = hook.Discover(env.Paths, cfg.Timeouts.Ceilings())
 	} else {
 		_, _, err = runner.LoadHooks(ctx, env.Paths, sys, cfg)
 	}
@@ -199,14 +199,6 @@ func verifyAll(ctx context.Context, env *cliEnv) []error {
 		errs = append(errs, err)
 	}
 	return errs
-}
-
-func hookCeilings(cfg config.Config) map[hook.Phase]time.Duration {
-	return map[hook.Phase]time.Duration{
-		hook.Precondition: cfg.Timeouts.Precondition,
-		hook.Drain:        cfg.Timeouts.Drain,
-		hook.Health:       cfg.Timeouts.Health,
-	}
 }
 
 // verifyFile lints one file on its own: configs by .conf, hooks by .hook.
@@ -245,7 +237,7 @@ func verifyFile(env *cliEnv, file string) error {
 			return err
 		}
 		f := &unitfile.File{Name: file, Sources: []string{file}, Assignments: as}
-		if _, err := hook.Parse(f, hookCeilings(config.Default())); err != nil {
+		if _, err := hook.Parse(f, config.Default().Timeouts.Ceilings()); err != nil {
 			return err
 		}
 	default:

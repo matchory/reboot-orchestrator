@@ -18,14 +18,11 @@ import (
 var phases = []hook.Phase{hook.Precondition, hook.Drain, hook.Stop, hook.Health}
 
 // LoadHooks discovers the .hook files and target members of every phase and
-// orders each phase; skipped are the hooks whose conditions are false. Any
+// orders each phase, filling in each hook's timeout; skipped are the hooks whose conditions are false. Any
 // invalid hook or unresolvable order is an error.
 func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.Config) (byPhase map[hook.Phase][]hook.Hook, skipped []hook.Skip, err error) {
-	d, err := hook.Discover(p, map[hook.Phase]time.Duration{
-		hook.Precondition: cfg.Timeouts.Precondition,
-		hook.Drain:        cfg.Timeouts.Drain,
-		hook.Health:       cfg.Timeouts.Health,
-	})
+	ceilings := cfg.Timeouts.Ceilings()
+	d, err := hook.Discover(p, ceilings)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -43,6 +40,9 @@ func LoadHooks(ctx context.Context, p paths.Paths, sys sysd.Systemd, cfg config.
 	}
 	byPhase = map[hook.Phase][]hook.Hook{}
 	for _, h := range all {
+		if h.Timeout == 0 {
+			h.Timeout = ceilings[h.Phase]
+		}
 		if h.FromTarget {
 			// A unit's own After=/Before= name systemd's units too; only
 			// edges between hooks and members order a phase.
