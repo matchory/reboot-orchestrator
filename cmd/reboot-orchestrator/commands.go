@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/fleetlock"
+	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/postboot"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -156,30 +158,103 @@ func cmdUnpause(ctx context.Context, env *cliEnv, args []string) int {
 	return 0
 }
 
+// lockIdle takes the run lock for a command that changes what a run relies
+// on; the caller releases it. Exit code -1 means it is held.
+func (e *cliEnv) lockIdle() (unlock func(), code int) {
+	unlock, err := host.LockRun(e.Paths)
+	if errors.Is(err, host.ErrLocked) {
+		return nil, e.fail("run in progress")
+	}
+	if err != nil {
+		return nil, e.fail("run lock: %v", err)
+	}
+	return unlock, -1
+}
+
 func cmdReleaseLock(ctx context.Context, env *cliEnv, args []string) int {
-	if code := parseNoArgs(env, "release-lock", args); code >= 0 {
+	var forget bool
+	fs, code := parseFlags(env, "release-lock", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&forget, "forget", false, "clear the local lock record without contacting the FleetLock server")
+	})
+	if code >= 0 {
 		return code
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator release-lock [--forget]")
+		return 2
+	}
+	unlock, code := env.lockIdle()
+	if code >= 0 {
+		return code
+	}
+	defer unlock()
+	st := env.store()
+	if forget {
+		if err := st.ClearLockHeld(); err != nil {
+			return env.fail("clearing the lock record: %v", err)
+		}
+		fmt.Fprintln(env.Stderr, "reboot-orchestrator: lock record cleared; a server-side lock, if any, stays held")
+		return 0
 	}
 	cfg, err := config.Load(env.Paths)
 	if err != nil {
-		return env.fail("invalid config: %v", err)
+		return env.fail("invalid config: %v (release-lock --forget clears the local record only)", err)
 	}
-	st := env.store()
 	fl, err := env.fleetLocker(cfg)
 	if err != nil {
 		return env.fail("%v", err)
 	}
 	if fl == nil {
 		if _, held, err := st.LockHeld(); err == nil && held {
-			return env.fail("no FleetLock URL configured; the lock record remains in %s", env.Paths.StateDir())
+			return env.fail("no FleetLock URL configured; the lock record remains in %s (release-lock --forget clears it)", env.Paths.StateDir())
 		}
-		return env.fail("no FleetLock URL configured")
+		return env.fail("no FleetLock URL configured (release-lock --forget clears the local record only)")
 	}
 	if err := fl.SteadyState(ctx); err != nil {
 		return env.fail("releasing the fleet lock: %v", err)
 	}
 	if err := st.ClearLockHeld(); err != nil {
 		return env.fail("clearing the lock record: %v", err)
+	}
+	return 0
+}
+
+func cmdForgetDrain(ctx context.Context, env *cliEnv, args []string) int {
+	var all bool
+	fs, code := parseFlags(env, "forget-drain", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&all, "all", false, "forget every drain record")
+	})
+	if code >= 0 {
+		return code
+	}
+	if fs.NArg() > 1 || all == (fs.NArg() == 1) {
+		fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator forget-drain <hook> | --all")
+		return 2
+	}
+	unlock, code := env.lockIdle()
+	if code >= 0 {
+		return code
+	}
+	defer unlock()
+	st := env.store()
+	recs, err := st.Drains()
+	if err != nil {
+		return env.fail("reading drain records: %v", err)
+	}
+	var forget []string
+	for _, r := range recs {
+		if all || r.Hook == fs.Arg(0) {
+			forget = append(forget, r.Hook)
+		}
+	}
+	if !all && len(forget) == 0 {
+		return env.fail("no drain record for %s", fs.Arg(0))
+	}
+	for _, name := range forget {
+		if err := st.RemoveDrain(name); err != nil {
+			return env.fail("removing the drain record of %s: %v", name, err)
+		}
+		fmt.Fprintf(env.Stderr, "reboot-orchestrator: forgot the drain record of %s without running its restore; what it drained stays drained\n", name)
 	}
 	return 0
 }

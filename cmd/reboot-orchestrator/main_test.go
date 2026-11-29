@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/internal/clock"
+	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
 	"github.com/matchory/reboot-orchestrator/internal/sysd"
@@ -546,5 +547,131 @@ func TestVerifySystemdUnavailable(t *testing.T) {
 	e.env.NewSystemd = func(context.Context) (sysd.Systemd, error) { return nil, errors.New("no bus") }
 	if code := e.do("verify"); code != 1 || !strings.Contains(e.stdout.String(), "no bus") || hasOKLine(e.stdout.String()) {
 		t.Errorf("exit %d, out %q", code, e.stdout.String())
+	}
+}
+
+// holdRunLock holds the run lock as a running `run` would, until the test ends.
+func (e *tenv) holdRunLock() {
+	e.t.Helper()
+	unlock, err := host.LockRun(e.env.Paths)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(unlock)
+}
+
+func TestReleaseLockForget(t *testing.T) {
+	e := newTenv(t)
+	srv, hits := fleetServer(t, 200)
+	e.write("/etc/machine-id", "0123456789abcdef0123456789abcdef\n")
+	e.write(e.env.Paths.ConfigFile(), "[FleetLock]\nURL="+srv.URL+"\nGroup=g\n")
+	if err := e.store().SetLockHeld(5); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.do("release-lock", "--forget"); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, e.stderr.String())
+	}
+	if len(*hits) != 0 {
+		t.Errorf("requests %q", *hits)
+	}
+	if _, held, _ := e.store().LockHeld(); held {
+		t.Error("record kept")
+	}
+	if !strings.Contains(e.stderr.String(), "server-side lock") {
+		t.Errorf("no warning: %q", e.stderr.String())
+	}
+	// Works without a valid config, which a stuck host may well have.
+	e.write(e.env.Paths.ConfigFile(), "[Reboot]\nBogus=1\n")
+	if code := e.do("release-lock", "--forget"); code != 0 {
+		t.Errorf("invalid config: exit %d, stderr %q", code, e.stderr.String())
+	}
+}
+
+func TestReleaseLockWithoutURLSuggestsForget(t *testing.T) {
+	e := newTenv(t)
+	if err := e.store().SetLockHeld(1); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.do("release-lock"); code != 1 || !strings.Contains(e.stderr.String(), "--forget") {
+		t.Errorf("exit %d, stderr %q", code, e.stderr.String())
+	}
+}
+
+func TestReleaseLockRefusesDuringRun(t *testing.T) {
+	e := newTenv(t)
+	if err := e.store().SetLockHeld(1); err != nil {
+		t.Fatal(err)
+	}
+	e.holdRunLock()
+	for _, args := range [][]string{{"release-lock"}, {"release-lock", "--forget"}} {
+		if code := e.do(args...); code != 1 || !strings.Contains(e.stderr.String(), "run in progress") {
+			t.Errorf("%v: exit %d, stderr %q", args, code, e.stderr.String())
+		}
+	}
+	if _, held, _ := e.store().LockHeld(); !held {
+		t.Error("record cleared")
+	}
+}
+
+func TestForgetDrain(t *testing.T) {
+	e := newTenv(t)
+	for i, n := range []string{"a.hook", "b.hook", "c.hook"} {
+		if err := e.store().AddDrain(state.DrainRecord{Hook: n, Seq: i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drains := func() []string {
+		ds, err := e.store().Drains()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, d := range ds {
+			names = append(names, d.Hook)
+		}
+		return names
+	}
+	if code := e.do("forget-drain", "b.hook"); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, e.stderr.String())
+	}
+	if !strings.Contains(e.stderr.String(), "without running its restore") {
+		t.Errorf("no warning: %q", e.stderr.String())
+	}
+	if got := drains(); !slices.Equal(got, []string{"a.hook", "c.hook"}) {
+		t.Errorf("drains %v", got)
+	}
+	if code := e.do("forget-drain", "b.hook"); code != 1 || !strings.Contains(e.stderr.String(), "no drain record for b.hook") {
+		t.Errorf("again: exit %d, stderr %q", code, e.stderr.String())
+	}
+	if code := e.do("forget-drain", "--all"); code != 0 {
+		t.Fatalf("all: exit %d, stderr %q", code, e.stderr.String())
+	}
+	if got := drains(); len(got) != 0 {
+		t.Errorf("drains %v", got)
+	}
+	if len(e.sys.CallLog()) != 0 {
+		t.Errorf("systemd calls %q", e.sys.CallLog())
+	}
+	for _, args := range [][]string{{"forget-drain"}, {"forget-drain", "--all", "a.hook"}, {"forget-drain", "a.hook", "b.hook"}} {
+		if code := e.do(args...); code != 2 {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+	if code := e.do("forget-drain", "../x"); code != 1 {
+		t.Errorf("../x: exit %d", code)
+	}
+}
+
+func TestForgetDrainRefusesDuringRun(t *testing.T) {
+	e := newTenv(t)
+	if err := e.store().AddDrain(state.DrainRecord{Hook: "a.hook"}); err != nil {
+		t.Fatal(err)
+	}
+	e.holdRunLock()
+	if code := e.do("forget-drain", "--all"); code != 1 || !strings.Contains(e.stderr.String(), "run in progress") {
+		t.Errorf("exit %d, stderr %q", code, e.stderr.String())
+	}
+	if ds, _ := e.store().Drains(); len(ds) != 1 {
+		t.Errorf("drains %v", ds)
 	}
 }

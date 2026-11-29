@@ -48,7 +48,8 @@ commands:
   status
   pause --reason <text>
   unpause
-  release-lock
+  release-lock [--forget]
+  forget-drain <hook> | --all
   verify [path...]
   cat <hook>
   metrics
@@ -103,6 +104,7 @@ func dispatch(ctx context.Context, env *cliEnv, argv []string) int {
 		"pause":              cmdPause,
 		"unpause":            cmdUnpause,
 		"release-lock":       cmdReleaseLock,
+		"forget-drain":       cmdForgetDrain,
 		"verify":             cmdVerify,
 		"cat":                cmdCat,
 		"metrics":            cmdMetrics,
