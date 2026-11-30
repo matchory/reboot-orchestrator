@@ -17,8 +17,6 @@ if [ "$1" = "remove" ]; then
 				;;
 			esac
 		done
-	fi
-	if [ -d /run/systemd/system ]; then
 		for unit in reboot-orchestrator.timer reboot-orchestrator-metrics.timer \
 			reboot-orchestrator-health-check.service reboot-orchestrator-metrics.service; do
 			deb-systemd-invoke stop "$unit" >/dev/null || true

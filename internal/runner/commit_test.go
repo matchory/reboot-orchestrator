@@ -44,13 +44,9 @@ func wantActions(t *testing.T, e *env, want ...string) {
 
 func (e *env) drainHooks() []string {
 	e.t.Helper()
-	ds, err := e.store().Drains()
+	names, err := e.store().PendingRestores()
 	if err != nil {
 		e.t.Fatal(err)
-	}
-	var names []string
-	for _, d := range ds {
-		names = append(names, d.Hook)
 	}
 	return names
 }

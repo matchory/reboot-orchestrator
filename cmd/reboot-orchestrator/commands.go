@@ -157,16 +157,6 @@ func cmdUnpause(ctx context.Context, env *cliEnv, args []string) int {
 	return 0
 }
 
-// lockIdle takes the run lock for a command that changes what a run relies
-// on; the caller releases it. Exit code -1 means it is held.
-func (e *cliEnv) lockIdle() (unlock func(), code int) {
-	unlock, err := host.LockRun(e.Paths)
-	if err != nil {
-		return nil, e.fail("%v", err)
-	}
-	return unlock, -1
-}
-
 func cmdReleaseLock(ctx context.Context, env *cliEnv, args []string) int {
 	var forget bool
 	fs, code := parseFlags(env, "release-lock", args, func(fs *flag.FlagSet) {
@@ -179,9 +169,10 @@ func cmdReleaseLock(ctx context.Context, env *cliEnv, args []string) int {
 		fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator release-lock [--forget]")
 		return 2
 	}
-	unlock, code := env.lockIdle()
-	if code >= 0 {
-		return code
+	// The run lock keeps this from changing what a run relies on.
+	unlock, err := host.LockRun(env.Paths)
+	if err != nil {
+		return env.fail("%v", err)
 	}
 	defer unlock()
 	st := env.store()
@@ -227,9 +218,10 @@ func cmdForgetDrain(ctx context.Context, env *cliEnv, args []string) int {
 		fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator forget-drain <hook> | --all")
 		return 2
 	}
-	unlock, code := env.lockIdle()
-	if code >= 0 {
-		return code
+	// The run lock keeps this from changing what a run relies on.
+	unlock, err := host.LockRun(env.Paths)
+	if err != nil {
+		return env.fail("%v", err)
 	}
 	defer unlock()
 	st := env.store()
@@ -254,9 +246,6 @@ func cmdForgetDrain(ctx context.Context, env *cliEnv, args []string) int {
 	}
 	return 0
 }
-
-// exitDeferred is EX_TEMPFAIL, which precondition hooks use for "try again".
-const exitDeferred = 75
 
 func cmdDeferWhileActive(ctx context.Context, env *cliEnv, args []string) int {
 	fs, code := parseFlags(env, "defer-while-active", args, func(*flag.FlagSet) {})
@@ -285,5 +274,5 @@ func cmdDeferWhileActive(ctx context.Context, env *cliEnv, args []string) int {
 			fmt.Fprintf(env.Stderr, "reboot-orchestrator: writing the reason file: %v\n", err)
 		}
 	}
-	return exitDeferred
+	return hookexec.ExitTemporary
 }

@@ -13,7 +13,6 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/state"
-	"github.com/matchory/reboot-orchestrator/internal/sysd"
 )
 
 // commit takes the fleet lock, runs the drains, announces, stops the stop
@@ -146,14 +145,10 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 		abort(r.restart(ctx, cfg, stopped))
 		return stop, Report{Failed, reason}
 	}
-	inhibitors, err := r.Sys.Inhibitors(ctx)
-	if err != nil {
-		return refuse("reboot refused: listing shutdown inhibitors: " + err.Error())
-	}
-	for _, i := range inhibitors {
-		if sysd.BlocksShutdown(i) {
-			return refuse(fmt.Sprintf("reboot refused: inhibitor %s: %s", i.Who, i.Why))
-		}
+	if i, err := r.shutdownBlocker(ctx); err != nil {
+		return refuse("reboot refused: " + err.Error())
+	} else if i != nil {
+		return refuse(fmt.Sprintf("reboot refused: inhibitor %s: %s", i.Who, i.Why))
 	}
 	// Once written, these records must be undone unless the reboot happens.
 	undo := func(reason string) (stepResult, Report) {

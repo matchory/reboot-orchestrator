@@ -115,7 +115,7 @@ func (e *env) calls(prefix string) []string {
 // metric returns the value of the named metric; ok is false if it is absent.
 func (e *env) metric(name string) (v float64, ok bool) {
 	e.t.Helper()
-	b, err := os.ReadFile(filepath.Join(e.p.Abs(textfileDir), "reboot-orchestrator-health-check.prom"))
+	b, err := os.ReadFile(filepath.Join(e.p.Abs(textfileDir), metricsFile))
 	if err != nil {
 		return 0, false
 	}
@@ -176,13 +176,9 @@ func (e *env) addDrain(name string, seq int) sysd.ExecSpec {
 
 func (e *env) drains() []string {
 	e.t.Helper()
-	ds, err := e.store().Drains()
+	names, err := e.store().PendingRestores()
 	if err != nil {
 		e.t.Fatal(err)
-	}
-	var names []string
-	for _, d := range ds {
-		names = append(names, d.Hook)
 	}
 	return names
 }

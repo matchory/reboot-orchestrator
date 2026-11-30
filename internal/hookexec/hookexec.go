@@ -65,8 +65,8 @@ type Result struct {
 	Reason        string
 }
 
-// exitTemporary is EX_TEMPFAIL, a hook's "try again later".
-const exitTemporary = 75
+// ExitTemporary is EX_TEMPFAIL, a hook's "try again later".
+const ExitTemporary = 75
 
 // Action is one action of a hook, its reason file prepared.
 type Action struct {
@@ -121,7 +121,7 @@ func (e Exec) runSpec(ctx context.Context, label, name string, spec sysd.ExecSpe
 	case res.TimedOut:
 		return e.failed(label, name, reasonFile, "killed after "+duration.Seconds(spec.Timeout), false), nil
 	case res.ExitCode != 0:
-		return e.failed(label, name, reasonFile, fmt.Sprintf("exited %d", res.ExitCode), res.ExitCode == exitTemporary), nil
+		return e.failed(label, name, reasonFile, fmt.Sprintf("exited %d", res.ExitCode), res.ExitCode == ExitTemporary), nil
 	}
 	return Result{OK: true}, nil
 }
@@ -151,7 +151,7 @@ func (e Exec) runMember(ctx context.Context, h hook.Hook, reasonFile string) (Re
 	if u.ExecMainStatus == 0 {
 		detail = "failed with result " + u.Result
 	}
-	return e.failed(label, h.Name, reasonFile, detail, u.ExecMainStatus == exitTemporary), nil
+	return e.failed(label, h.Name, reasonFile, detail, u.ExecMainStatus == ExitTemporary), nil
 }
 
 func (e Exec) resetFailed(ctx context.Context, name string) {

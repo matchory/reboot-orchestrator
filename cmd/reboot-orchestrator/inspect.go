@@ -7,7 +7,6 @@ import (
 	"fmt"
 	iofs "io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/config"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
 	"github.com/matchory/reboot-orchestrator/internal/metrics"
+	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/runner"
 	"github.com/matchory/reboot-orchestrator/internal/sentinel"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -203,7 +203,7 @@ func cmdCat(ctx context.Context, env *cliEnv, args []string) int {
 			fmt.Fprintln(env.Stdout, "# masked")
 			continue
 		}
-		b, err := iofs.ReadFile(env.Paths.FS(), strings.TrimPrefix(path.Clean(src), "/"))
+		b, err := iofs.ReadFile(env.Paths.FS(), paths.Rel(src))
 		if err != nil {
 			return env.fail("%v", err)
 		}
