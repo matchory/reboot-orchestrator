@@ -121,7 +121,7 @@ func TestFutureLastRunBlocks(t *testing.T) {
 	}
 }
 
-func TestUnreadableSummaryBlocks(t *testing.T) {
+func TestSummaryPathIsDirectoryBlocks(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, stateDir, "last_run_summary.yaml"), 0o755); err != nil {
 		t.Fatal(err)
@@ -135,7 +135,6 @@ func TestUnreadableSummaryBlocks(t *testing.T) {
 func TestStatErrorBlocks(t *testing.T) {
 	root := t.TempDir()
 	put(t, root, "var", "a file where a directory should be")
-	put(t, root, "opt/puppetlabs/puppet/public/other", "")
 	code, reason := check(root, now, 2*time.Hour)
 	if code != 1 || !strings.Contains(reason, "var/cache/puppet") {
 		t.Errorf("got %d, %q", code, reason)
