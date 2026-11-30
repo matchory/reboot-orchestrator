@@ -96,3 +96,16 @@ func TestSpecDryRunEnvironment(t *testing.T) {
 		}
 	}
 }
+
+func TestSpecRestoreContext(t *testing.T) {
+	h := hook.Hook{Name: "x.hook", Phase: hook.Drain, ExecStart: []string{"/bin/true"}, ExecRestore: []string{"/bin/true"}}
+	x := Exec{Paths: paths.Paths{Root: t.TempDir()}, RestoreContext: RestoreAfterBoot}
+	if env := x.Spec(h, "restore").Env; env[len(env)-1] != "REBOOT_ORCHESTRATOR_RESTORE=after-boot" {
+		t.Fatalf("restore env %v", env)
+	}
+	for _, kv := range x.Spec(h, "start").Env {
+		if strings.HasPrefix(kv, "REBOOT_ORCHESTRATOR_RESTORE=") {
+			t.Fatalf("start env %v", x.Spec(h, "start").Env)
+		}
+	}
+}

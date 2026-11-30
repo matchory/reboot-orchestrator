@@ -695,3 +695,33 @@ func TestShutdownStateReadIsBounded(t *testing.T) {
 		t.Fatalf("drain records %v", d)
 	}
 }
+
+func TestRestoreContextAborted(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	var env []string
+	e.sys.OnRun = func(s sysd.ExecSpec) (sysd.ExecResult, error) {
+		if s.Unit == restoreUnit {
+			env = s.Env
+		}
+		if s.Unit == drainUnit {
+			return sysd.ExecResult{ExitCode: 3}, nil
+		}
+		return sysd.ExecResult{}, nil
+	}
+	want(t, e.run(Options{}), Failed, "drain d.hook exited 3")
+	if !slices.Contains(env, "REBOOT_ORCHESTRATOR_RESTORE=aborted") {
+		t.Fatalf("restore env %v", env)
+	}
+}
+
+func TestDrainRecordKeepsBootID(t *testing.T) {
+	e := newEnv(t)
+	e.hook("d.hook", drainHook)
+	e.hook("s.hook", stopHook)
+	want(t, e.run(Options{}), Rebooting, "rebooting now")
+	ds, err := e.store().Drains()
+	if err != nil || len(ds) != 1 || ds[0].BootID != bootID {
+		t.Fatalf("drains %+v %v", ds, err)
+	}
+}

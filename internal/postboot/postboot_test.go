@@ -372,6 +372,7 @@ func TestRestoreUsesRecordedSpecWhenHookGone(t *testing.T) {
 	if err := e.restore(); err != nil {
 		t.Fatal(err)
 	}
+	recorded.Env = append(recorded.Env, "REBOOT_ORCHESTRATOR_RESTORE=after-boot")
 	if len(got) != 1 || !reflect.DeepEqual(got[0], recorded) {
 		t.Fatalf("ran %+v, want the recorded %+v", got, recorded)
 	}
@@ -894,4 +895,47 @@ type steadyHook struct {
 func (s steadyHook) SteadyState(ctx context.Context) error {
 	s.at()
 	return s.fakeFleet.SteadyState(ctx)
+}
+
+func restoreEnvOf(t *testing.T, e *env, rec state.DrainRecord) []string {
+	t.Helper()
+	if err := e.store().AddDrain(rec); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	e.sys.OnRun = func(s sysd.ExecSpec) (sysd.ExecResult, error) {
+		got = s.Env
+		return sysd.ExecResult{}, nil
+	}
+	if err := e.restore(); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestRestoreContextAfterBoot(t *testing.T) {
+	e := newEnv(t)
+	spec := sysd.ExecSpec{Unit: restoreUnit("a.hook"), Argv: []string{"/usr/bin/restore-a"}, Timeout: time.Minute}
+	env := restoreEnvOf(t, e, state.DrainRecord{Hook: "a.hook", Restore: spec, BootID: "old-boot"})
+	if !slices.Contains(env, "REBOOT_ORCHESTRATOR_RESTORE=after-boot") {
+		t.Fatalf("env %v", env)
+	}
+}
+
+func TestRestoreContextSameBoot(t *testing.T) {
+	e := newEnv(t)
+	spec := sysd.ExecSpec{Unit: restoreUnit("a.hook"), Argv: []string{"/usr/bin/restore-a"}, Timeout: time.Minute}
+	env := restoreEnvOf(t, e, state.DrainRecord{Hook: "a.hook", Restore: spec, BootID: bootID})
+	if !slices.Contains(env, "REBOOT_ORCHESTRATOR_RESTORE=aborted") {
+		t.Fatalf("env %v", env)
+	}
+}
+
+func TestRestoreContextOldRecord(t *testing.T) {
+	e := newEnv(t)
+	spec := sysd.ExecSpec{Unit: restoreUnit("a.hook"), Argv: []string{"/usr/bin/restore-a"}, Timeout: time.Minute}
+	env := restoreEnvOf(t, e, state.DrainRecord{Hook: "a.hook", Restore: spec})
+	if !slices.Contains(env, "REBOOT_ORCHESTRATOR_RESTORE=after-boot") {
+		t.Fatalf("env %v", env)
+	}
 }

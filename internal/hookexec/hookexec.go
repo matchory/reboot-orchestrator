@@ -14,11 +14,13 @@ import (
 	"os/user"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/duration"
 	"github.com/matchory/reboot-orchestrator/internal/hook"
+	"github.com/matchory/reboot-orchestrator/internal/host"
 	"github.com/matchory/reboot-orchestrator/internal/logging"
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -33,7 +35,17 @@ type Exec struct {
 	Sys    sysd.Systemd
 	Log    *slog.Logger
 	DryRun bool
+	// RestoreContext, if set, is passed to a restore action as
+	// REBOOT_ORCHESTRATOR_RESTORE.
+	RestoreContext string
 }
+
+// The values of REBOOT_ORCHESTRATOR_RESTORE: whether the host has rebooted
+// since the drain.
+const (
+	RestoreAborted   = "aborted"
+	RestoreAfterBoot = "after-boot"
+)
 
 // Spec is the transient unit that runs one action, "start" or "restore", of
 // a .hook file.
@@ -50,6 +62,9 @@ func (e Exec) Spec(h hook.Hook, action string) sysd.ExecSpec {
 	}
 	if e.DryRun {
 		env = append(env, "REBOOT_ORCHESTRATOR_DRY_RUN=1")
+	}
+	if action == "restore" && e.RestoreContext != "" {
+		env = append(env, "REBOOT_ORCHESTRATOR_RESTORE="+e.RestoreContext)
 	}
 	return sysd.ExecSpec{
 		Unit:            unit,
@@ -179,6 +194,7 @@ func (e Exec) failed(label, name, reasonFile, detail string, temporary bool) Res
 // file, and removes the record once the restore exited 0.
 func (e Exec) Restore(ctx context.Context, st *state.Store, rec state.DrainRecord) error {
 	spec := rec.Restore
+	spec.Env = append(slices.Clip(spec.Env), "REBOOT_ORCHESTRATOR_RESTORE="+e.restoreContext(rec))
 	// Restoring matters more than the reason file, so it runs regardless.
 	if err := e.prepareReason(spec.Unit, spec.User, spec.Group); err != nil {
 		logging.OrDiscard(e.Log).Error("preparing restore reason file", "hook", rec.Hook, "err", err)
@@ -194,6 +210,23 @@ func (e Exec) Restore(ctx context.Context, st *state.Store, rec state.DrainRecor
 		return fmt.Errorf("restore %s: removing drain record: %w", rec.Hook, err)
 	}
 	return nil
+}
+
+// restoreContext is aborted only when the record's boot is provably the
+// current one; an old record or an unreadable boot ID counts as a reboot.
+func (e Exec) restoreContext(rec state.DrainRecord) string {
+	if rec.BootID == "" {
+		return RestoreAfterBoot
+	}
+	cur, err := host.CurrentBootID(e.Paths)
+	if err != nil {
+		logging.OrDiscard(e.Log).Error("reading the boot id for the restore context", "err", err)
+		return RestoreAfterBoot
+	}
+	if cur == rec.BootID {
+		return RestoreAborted
+	}
+	return RestoreAfterBoot
 }
 
 func (e Exec) reasonPath(unit string) string { return path.Join(e.Paths.RunDir(), "reason", unit) }

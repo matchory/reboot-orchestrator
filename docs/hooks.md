@@ -89,6 +89,7 @@ once it exits, so it leaves no failed unit behind. The command gets:
 | `REBOOT_ORCHESTRATOR_ACTION` | `start`, or `restore` for `ExecRestore=`. |
 | `REBOOT_ORCHESTRATOR_REASON_FILE` | Where to write a reason (below). |
 | `REBOOT_ORCHESTRATOR_DRY_RUN` | `1` in `run --dry-run`, unset otherwise. |
+| `REBOOT_ORCHESTRATOR_RESTORE` | For a restore only: `aborted` or `after-boot` (below). |
 | `STATE_DIRECTORY` | A directory of its own under `/var/lib/reboot-orchestrator/hooks/` that survives the reboot. |
 
 ### Ordering
@@ -144,6 +145,13 @@ one action for both cases where it is needed:
 - after the reboot, early in boot, from `reboot-orchestrator-restore.service`,
   in reverse drain order. The record goes once the restore exits 0; a failing
   restore is retried.
+
+`REBOOT_ORCHESTRATOR_RESTORE` tells the restore which case it is in:
+`aborted` when the host has not rebooted since the drain, `after-boot` when
+it has. It goes by the boot ID, so a `rebootctl restore` run by hand in the
+same boot is `aborted`, and a host that crashed in the middle of a drain is
+`after-boot`. Most restores do the same in both cases; one that should not,
+say a silence that must outlast the services' start, can tell them apart.
 
 So a restore must:
 
