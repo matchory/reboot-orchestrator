@@ -16,7 +16,6 @@ Phase=drain
 ExecStart=/usr/local/libexec/nomad.sh drain
 ExecRestore=/usr/local/libexec/nomad.sh restore
 TimeoutSec=30min
-ConditionPathExists=/usr/bin/nomad
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/nomad.env
 ```
 
@@ -36,7 +35,7 @@ Try them before a real reboot: [`rebootctl test-hook`](../guides/write-a-hook.md
 
 ## Why it's safe
 
-The drain blocks until the allocations have moved, or `NOMAD_DRAIN_DEADLINE` (30 minutes by default) stops the rest. A client an operator made ineligible is left so: the drain records it and the restore doesn't touch it. After a reboot, the restore waits for the client to be ready, then ends the drain and makes it eligible again; it does the same twice without harm.
+The drain blocks until the allocations have moved, or `NOMAD_DRAIN_DEADLINE` (25 minutes by default) stops the rest; keep the deadline below the hook's `TimeoutSec=` (30 minutes), or the hook is killed first. A client an operator made ineligible is left so: the drain records it and the restore doesn't touch it. After a reboot, the restore waits for the client to be ready, then ends the drain and makes it eligible again; it does the same twice without harm.
 
 ## Adjust
 

@@ -34,6 +34,10 @@ check)
 	[ "$voting" -ge 3 ] || finish 1 "etcd has $voting voting members: without this one it loses quorum"
 	# etcdctl exits non-zero when an endpoint is unhealthy, and still prints them all.
 	health=$(etcdctl endpoint health --cluster -w json)
+	# An answer per member, or the check can't tell: an empty answer is no pass.
+	answered=$(printf '%s' "$health" | jq -e 'if type == "array" then length else error end') ||
+		finish 1 "cannot read etcd health"
+	[ "$answered" -ge "$voting" ] || finish 1 "etcd health answered for $answered of $voting members"
 	bad=$(printf '%s' "$health" | jq -r '.[] | select(.health != true) | .endpoint') ||
 		finish 1 "cannot read etcd health"
 	[ -z "$bad" ] || finish 75 "etcd endpoints unhealthy: $(printf '%s' "$bad" | tr '\n' ' ')"

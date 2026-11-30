@@ -16,7 +16,6 @@ Phase=drain
 ExecStart=/usr/local/libexec/pacemaker.sh drain
 ExecRestore=/usr/local/libexec/pacemaker.sh restore
 TimeoutSec=15min
-ConditionPathExists=/usr/sbin/pcs
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/pacemaker.env
 ```
 

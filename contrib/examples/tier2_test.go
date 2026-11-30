@@ -133,7 +133,7 @@ var cliDrains = []cliDrain{
 			f.answer(0, v+"\n", "nomad", "node", "status", "-self", "-t", "{{.SchedulingEligibility}}")
 		},
 		up:      func(f *fake) { f.answer(0, "ready\n", "nomad", "node", "status", "-self", "-t", "{{.Status}}") },
-		drain:   []string{"nomad", "node", "drain", "-self", "-enable", "-yes", "-deadline", "30m"},
+		drain:   []string{"nomad", "node", "drain", "-self", "-enable", "-yes", "-deadline", "25m"},
 		restore: []string{"nomad", "node", "drain", "-self", "-disable", "-yes"},
 	},
 	{
@@ -267,11 +267,11 @@ func TestTier2LeavesOperatorDrain(t *testing.T) {
 		if r := f.run(d.script, "drain", state, fastEnv()...); r.code != 0 || f.called(d.drain...) {
 			t.Fatalf("drain %+v, calls %q", r, f.calls())
 		}
-		if r := f.run(d.script, "restore", state, fastEnv()...); r.code != 0 || f.called(d.restore...) {
-			t.Fatalf("restore %+v, calls %q: undid an operator's drain", r, f.calls())
-		}
-		if entries, _ := os.ReadDir(state); len(entries) != 0 {
-			t.Fatalf("marker left behind: %v", entries)
+		// A restore may run twice: an aborted attempt's, then the restore service's.
+		for i := range 2 {
+			if r := f.run(d.script, "restore", state, fastEnv()...); r.code != 0 || f.called(d.restore...) {
+				t.Fatalf("restore %d %+v, calls %q: undid an operator's drain", i, r, f.calls())
+			}
 		}
 	})
 }
@@ -340,6 +340,8 @@ func TestEtcd(t *testing.T) {
 		{"too small cluster blocks", etcdMembers(2, 0), healthy, 0, 1, "quorum"},
 		{"learners don't count", etcdMembers(3, 1), healthy, 0, 1, "quorum"},
 		{"unreadable health fails", etcdMembers(3, 0), "context deadline exceeded", 1, 1, ""},
+		{"no health output fails", etcdMembers(3, 0), "", 1, 1, ""},
+		{"fewer answers than members fails", etcdMembers(3, 0), `[{"endpoint":"a","health":true}]`, 0, 1, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFake(t, "etcdctl")
@@ -510,5 +512,28 @@ func TestTier2HooksParse(t *testing.T) {
 		if h.Phase != phase || h.ExecStart[0] != script {
 			t.Errorf("%s parsed as %+v", name, h)
 		}
+		// A false condition skips a hook silently: a safety check that isn't
+		// there must not look like one that passed.
+		if c := f.Values("Hook", "ConditionPathExists"); len(c) != 0 {
+			t.Errorf("%s has conditions %v", name, c)
+		}
+	}
+}
+
+func TestPacemakerOtherTrueValuesAreStandby(t *testing.T) {
+	for _, v := range []string{"true", "yes", "1"} {
+		f := newFake(t, "pcs", "crm_standby", "crm_mon")
+		f.answer(0, v+"\n", "crm_standby", "--query", "--quiet")
+		if r := f.run("pacemaker.sh", "drain", t.TempDir(), fastEnv()...); r.code != 0 || f.called("pcs", "node", "standby", "--wait=600") {
+			t.Fatalf("%s: %+v, calls %q", v, r, f.calls())
+		}
+	}
+}
+
+func TestPatroniNoLeaderDefers(t *testing.T) {
+	noLeader := strings.Replace(patroniHealthy, `"role":"leader"`, `"role":"replica"`, 1)
+	f, env := newPatroni(t, &fakePatroni{role: []string{"replica"}, members: noLeader})
+	if r := f.run("patroni.sh", "check", t.TempDir(), env...); r.code != 75 || !strings.Contains(r.reason, "leader") {
+		t.Fatalf("%+v", r)
 	}
 }

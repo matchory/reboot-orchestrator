@@ -15,7 +15,6 @@ Description=Put this Consul agent into maintenance mode
 Phase=drain
 ExecStart=/usr/local/libexec/consul.sh drain
 ExecRestore=/usr/local/libexec/consul.sh restore
-ConditionPathExists=/usr/bin/consul
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/consul.env
 ```
 

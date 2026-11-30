@@ -32,7 +32,7 @@ shows only as `reboot-orchestrator-status.prom` going stale, which `RebootOrches
 | `reboot_orchestrator_reboot_required_since_timestamp_seconds` | gauge | When the required reboot was first seen. |
 | `reboot_orchestrator_last_run_timestamp_seconds` | gauge | When the last run started. |
 | `reboot_orchestrator_last_outcome{outcome,reason}` | gauge, 1 | The last run's outcome and reason; `outcome="announced"` while a run is in its pre-reboot delay. |
-| `reboot_orchestrator_consecutive_unsuccessful_runs` | gauge | Runs in a row that ended `blocked` or `failed` while a reboot was required. `window_closed` leaves it unchanged; a reboot or a pause resets it. |
+| `reboot_orchestrator_consecutive_unsuccessful_runs` | gauge | Runs in a row that ended `blocked` or `failed`, unless the run had found no reboot required. The outcomes `rebooting`, `not_required` and `paused` reset it; `window_closed` leaves it unchanged. |
 | `reboot_orchestrator_announced_timestamp_seconds` | gauge | When a reboot was last announced. |
 | `reboot_orchestrator_last_reboot_timestamp_seconds` | gauge | When the last reboot started. |
 | `reboot_orchestrator_health_check_success` | gauge, 0/1 | The last health check passed. |

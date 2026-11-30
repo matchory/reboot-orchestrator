@@ -15,8 +15,11 @@ export const docsPattern = [
   "explanation/*.md",
 ];
 
-/** Whether a file, relative to `docs/`, is a page the site publishes. */
+const patterns = docsPattern.map(
+  (pattern) =>
+    new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]+")}$`),
+);
+
+/** Whether a file, relative to `docs/`, is a page the site publishes: it matches one of `docsPattern`. */
 export const isPublished = (path: string): boolean =>
-  /^(getting-started|(guides|cookbook|reference|reference\/packages|explanation)\/[^/]+)\.md$/.test(
-    path,
-  );
+  patterns.some((pattern) => pattern.test(path));

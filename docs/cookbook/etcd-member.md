@@ -14,7 +14,6 @@ An etcd cluster needs a majority of its voting members. This precondition lets a
 Description=The etcd cluster keeps quorum without this member
 Phase=precondition
 ExecStart=/usr/local/libexec/etcd.sh check
-ConditionPathExists=/usr/bin/etcdctl
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/etcd.env
 ```
 
@@ -38,4 +37,4 @@ With fewer than three voting members, one member down is already too many: the p
 
 ## Adjust
 
-Set `ETCDCTL_ENDPOINTS` and the certificate variables in `/etc/reboot-orchestrator/contrib/etcd.env`. Needs `jq`. Give the members one [lock group](one-host-per-cluster.md), so two members never reboot at once.
+The hook runs `etcdctl` from systemd's default `PATH`, which includes `/usr/local/bin`; without it the hook fails and holds the reboot, as does a health answer missing a member. Set `ETCDCTL_ENDPOINTS` and the certificate variables in `/etc/reboot-orchestrator/contrib/etcd.env`. Needs `jq`. Give the members one [lock group](one-host-per-cluster.md), so two members never reboot at once.

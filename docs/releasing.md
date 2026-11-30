@@ -21,8 +21,8 @@ released.
    The job attaches the whole repository to the Release as
    `apt-repository.tar.gz`.
 4. The `pages` job runs [`pages.yml`](../.github/workflows/pages.yml): it
-   builds the docs site and unpacks the newest Release's
-   `apt-repository.tar.gz` under `apt/`
+   builds the docs site from the default branch and unpacks the newest
+   Release's `apt-repository.tar.gz` under `apt/`
    ([`scripts/fetch-apt-repo.sh`](../scripts/fetch-apt-repo.sh)), then deploys
    both: the site at `https://matchory.github.io/reboot-orchestrator/`, the
    apt repository at `…/apt/`. A deploy replaces the whole site, so every

@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { sidebarGroups } from "../src/lib/navigation.ts";
-import { isPublished } from "../src/lib/published.ts";
+import { docsPattern, isPublished } from "../src/lib/published.ts";
 
 const docs = join(import.meta.dirname, "../../docs");
 
@@ -41,4 +41,13 @@ test("specs, the style guide and maintainer pages are not published", () => {
   ]) {
     assert.equal(isPublished(path), true, path);
   }
+});
+
+test("every pattern publishes something, and only what it names", () => {
+  for (const pattern of docsPattern) {
+    const sample = pattern.replace("*", "x");
+    assert.equal(isPublished(sample), true, pattern);
+    assert.equal(isPublished(sample.replace(/\.md$/, ".txt")), false, pattern);
+  }
+  assert.equal(isPublished("cookbook/deep/x.md"), false);
 });

@@ -55,10 +55,9 @@ drain)
 	;;
 restore)
 	if after_boot; then wait_until "ceph cluster not up" ceph health; fi
-	if [ -e "$marker" ]; then
-		rm -f "$marker"
-		exit 0
-	fi
+	# The marker stays: a restore may run twice, and the next drain clears it
+	# once the operator has undrained the node.
+	[ ! -e "$marker" ] || exit 0
 	ceph osd unset noout || finish 1 "ceph osd unset noout failed"
 	wait_until "ceph not HEALTH_OK" health_ok
 	;;

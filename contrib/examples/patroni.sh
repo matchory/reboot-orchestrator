@@ -43,6 +43,9 @@ member_up() {
 case "${1:-}" in
 check)
 	cluster=$(get /cluster) || finish 1 "cannot read the Patroni cluster from $url"
+	# During a failover there is no leader yet: not the moment to take a member away.
+	printf '%s' "$cluster" | jq -e 'any(.members[]; .role == "leader" or .role == "standby_leader")' >/dev/null ||
+		finish 75 "patroni cluster has no leader"
 	bad=$(printf '%s' "$cluster" | jq -r --argjson max "${PATRONI_MAX_LAG:-1048576}" '
 		.members[]
 		| select((.state != "running" and .state != "streaming")
@@ -54,7 +57,7 @@ drain)
 	me=$(get /patroni) || finish 1 "cannot read this member from $url"
 	role=$(printf '%s' "$me" | jq -r .role)
 	case $role in
-	primary | master) ;;
+	primary | master | standby_leader) ;;
 	*) exit 0 ;;
 	esac
 	name=$(printf '%s' "$me" | jq -r .patroni.name)

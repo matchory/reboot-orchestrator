@@ -45,7 +45,7 @@ Try them before a real reboot: [`rebootctl test-hook`](../guides/write-a-hook.md
 
 ## Why it's safe
 
-The precondition defers while a member isn't running or streaming, or lags more than `PATRONI_MAX_LAG` bytes, so a switchover never lands on a replica that is behind. The drain does nothing on a replica; on the leader it asks for a switchover and waits until another member leads. A refused switchover (no healthy candidate) defers. After a reboot the restore waits until this member runs and streams again; the leader stays where it moved.
+The precondition defers while the cluster has no leader (a failover is under way) or a member isn't running or streaming, or lags more than `PATRONI_MAX_LAG` bytes, so a switchover never lands on a replica that is behind. The drain does nothing on a replica; on the leader it asks for a switchover and waits until another member leads. A refused switchover (no healthy candidate) defers. After a reboot the restore waits until this member runs and streams again; the leader stays where it moved.
 
 ## Adjust
 

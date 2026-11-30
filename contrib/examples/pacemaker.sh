@@ -32,19 +32,21 @@ marker="${STATE_DIRECTORY:?}/already-drained"
 case "${1:-}" in
 drain)
 	standby=$(crm_standby --query --quiet) || finish 1 "cannot read this node's standby state"
-	if [ "$standby" = on ]; then
+	# Pacemaker reads on, true, yes and 1 alike.
+	case $standby in
+	on | true | yes | 1)
 		: >"$marker" || finish 1 "cannot write $marker"
 		exit 0
-	fi
+		;;
+	esac
 	rm -f "$marker"
 	pcs node standby --wait="${PCS_WAIT:-600}" || finish 1 "pcs node standby failed"
 	;;
 restore)
 	if after_boot; then wait_until "pacemaker not up" crm_mon -1; fi
-	if [ -e "$marker" ]; then
-		rm -f "$marker"
-		exit 0
-	fi
+	# The marker stays: a restore may run twice, and the next drain clears it
+	# once the operator has undrained the node.
+	[ ! -e "$marker" ] || exit 0
 	pcs node unstandby --wait="${PCS_WAIT:-600}" || finish 1 "pcs node unstandby failed"
 	;;
 *) finish 1 "usage: pacemaker.sh drain|restore" ;;

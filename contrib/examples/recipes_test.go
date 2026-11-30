@@ -11,11 +11,6 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/unitfile"
 )
 
-var recipes = []string{
-	"wait-for-a-backup", "nobody-logged-in", "stop-a-database", "check-a-service-after-boot", "silence-alerts",
-	"one-host-per-cluster", "swarm-worker", "elasticsearch", "rabbitmq", "nomad-client", "consul-agent",
-	"ceph-osd-host", "pacemaker-node", "patroni-member", "etcd-member", "kafka-broker", "faq",
-}
 
 var (
 	iniBlock    = regexp.MustCompile("(?s)```ini\n(.*?)```")
@@ -24,11 +19,20 @@ var (
 
 // A recipe's hook is the tested file, not a copy that can drift from it.
 func TestRecipesShowTheirExamples(t *testing.T) {
-	for _, name := range recipes {
-		page, err := os.ReadFile(filepath.Join("../../docs/cookbook", name+".md"))
+	pages, err := filepath.Glob("../../docs/cookbook/*.md")
+	if err != nil || len(pages) < 17 {
+		t.Fatalf("cookbook pages: %v %v", pages, err)
+	}
+	for _, path := range pages {
+		name := filepath.Base(path)
+		page, err := os.ReadFile(path)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
+		}
+		// A hook shown any other way would escape the comparison below.
+		if strings.Contains(iniBlock.ReplaceAllString(string(page), ""), "[Hook]") {
+			t.Errorf("%s: a [Hook] outside an ini code block", name)
 		}
 		linked := map[string]string{}
 		for _, m := range exampleLink.FindAllStringSubmatch(string(page), -1) {

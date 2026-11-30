@@ -42,10 +42,9 @@ drain)
 	;;
 restore)
 	if after_boot; then wait_until "consul agent not up" consul members; fi
-	if [ -e "$marker" ]; then
-		rm -f "$marker"
-		exit 0
-	fi
+	# The marker stays: a restore may run twice, and the next drain clears it
+	# once the operator has undrained the node.
+	[ ! -e "$marker" ] || exit 0
 	consul maint -disable || finish 1 "consul maint -disable failed"
 	;;
 *) finish 1 "usage: consul.sh drain|restore" ;;

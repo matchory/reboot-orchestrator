@@ -14,7 +14,6 @@ When OSDs go down, Ceph starts copying their data elsewhere after a while; for a
 Description=The Ceph cluster is HEALTH_OK
 Phase=precondition
 ExecStart=/usr/local/libexec/ceph.sh check
-ConditionPathExists=/usr/bin/ceph
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/ceph.env
 ```
 
@@ -26,7 +25,6 @@ Description=Keep Ceph from rebalancing while this host is down
 Phase=drain
 ExecStart=/usr/local/libexec/ceph.sh drain
 ExecRestore=/usr/local/libexec/ceph.sh restore
-ConditionPathExists=/usr/bin/ceph
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/ceph.env
 ```
 
@@ -50,4 +48,4 @@ Try them before a real reboot: [`rebootctl test-hook`](../guides/write-a-hook.md
 
 ## Adjust
 
-The `ceph` command needs a key that may set flags: set `CEPH_ARGS` (for example `--id reboot`) in `/etc/reboot-orchestrator/contrib/ceph.env`. `WAIT_TIMEOUT` bounds the wait for `HEALTH_OK`; keep it below the drain timeout.
+The hooks run `ceph` on the host; on a cephadm host without the host CLI, install `ceph-common` or call `cephadm shell -- ceph` in the script. Without it the hooks fail and hold the reboot. The `ceph` command needs a key that may set flags: set `CEPH_ARGS` (for example `--id reboot`) in `/etc/reboot-orchestrator/contrib/ceph.env`. `WAIT_TIMEOUT` bounds the wait for `HEALTH_OK`; keep it below the drain timeout.
