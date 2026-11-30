@@ -40,5 +40,7 @@ only if it drained the node, so a node an operator drained stays drained.
 
 ## Adjust
 
-Set `SWARM_AUTO_DRAIN_URL` in `/etc/reboot-orchestrator/contrib/swarm-auto-drain.env`. Containers that must hold the
+Set `SWARM_AUTO_DRAIN_URL`, the coordinator's base URL, in
+`/etc/reboot-orchestrator/contrib/swarm-auto-drain.env`; it may carry `user:password@`, and reaches `curl` on its
+standard input, never its command line. The script needs `curl`. Containers that must hold the
 reboot themselves can carry a label: [docker](../reference/packages/docker.md).

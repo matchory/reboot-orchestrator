@@ -541,7 +541,7 @@ follow the hook contract (§7.4): exit 0, 75 or 1, the reason's first line in
 in `/etc/reboot-orchestrator/contrib/<name>.env`, read through the hook's
 `EnvironmentFile=` (optional, `-` prefix, unless noted). A setting that does
 not parse makes the helper exit 1. The package ships no `.env` file; the
-variables are documented in `docs/contrib.md` and the helper's `--help`.
+variables are documented in `docs/reference/packages/` and the helper's `--help`.
 
 | Package | Hook | Behaviour |
 |---|---|---|
