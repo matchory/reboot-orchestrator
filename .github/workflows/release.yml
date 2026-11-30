@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
       GPG_FINGERPRINT: ${{ vars.RELEASE_KEY_FINGERPRINT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,10 +34,14 @@ jobs:
       - name: GitHub Release
         run: GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --clean
       - name: Collect the newest releases' packages
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir debs
-          for tag in $(gh release list --limit 5 --json tagName --jq '.[].tagName'); do
-            if [ -n "$(gh release view "$tag" --json assets --jq '.assets[] | select(.name | endswith(".deb")) | .name')" ]; then
+          tags=$(gh release list --exclude-drafts --limit 5 --json tagName --jq '.[].tagName')
+          for tag in $tags; do
+            names=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            if grep -q '\.deb$' <<<"$names"; then
               gh release download "$tag" --pattern '*.deb' --dir debs
             fi
           done
@@ -53,6 +57,9 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     environment: github-pages
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
