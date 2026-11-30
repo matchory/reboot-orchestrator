@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	godbus "github.com/godbus/dbus/v5"
@@ -33,13 +34,25 @@ func (logind) Sessions(ctx context.Context) ([]session, error) {
 	}
 	out := make([]session, 0, len(list))
 	for _, e := range list {
-		obj := bus.Object(logindDest, e.Path)
+		var props map[string]godbus.Variant
+		err := bus.Object(logindDest, e.Path).
+			CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", 0, logindDest+".Session").Store(&props)
+		if vanished(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("session %s: %w", e.ID, err)
+		}
 		var s session
 		for name, dst := range map[string]any{
 			"Name": &s.User, "TTY": &s.TTY, "Remote": &s.Remote,
 			"RemoteHost": &s.RemoteHost, "Class": &s.Class, "State": &s.State,
 		} {
-			if err := getProperty(ctx, obj, name, dst); err != nil {
+			v, ok := props[name]
+			if !ok {
+				return nil, fmt.Errorf("session %s: no %s property", e.ID, name)
+			}
+			if err := v.Store(dst); err != nil {
 				return nil, fmt.Errorf("session %s %s: %w", e.ID, name, err)
 			}
 		}
@@ -48,11 +61,11 @@ func (logind) Sessions(ctx context.Context) ([]session, error) {
 	return out, nil
 }
 
-func getProperty(ctx context.Context, obj godbus.BusObject, name string, dst any) error {
-	var v godbus.Variant
-	err := obj.CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, logindDest+".Session", name).Store(&v)
-	if err != nil {
-		return err
+// vanished reports whether err says the session ended after it was listed.
+func vanished(err error) bool {
+	var de godbus.Error
+	if !errors.As(err, &de) {
+		return false
 	}
-	return v.Store(dst)
+	return de.Name == "org.freedesktop.DBus.Error.UnknownObject" || de.Name == logindDest+".NoSuchSession"
 }

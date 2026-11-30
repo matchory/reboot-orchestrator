@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"time"
 
 	"github.com/matchory/reboot-orchestrator/contrib/internal/hookexit"
 )
@@ -24,7 +25,11 @@ Exits 1 when logind cannot be queried.
 `)
 	}
 	flag.Parse()
-	wall := func(msg string) error { return exec.Command("wall", msg).Run() }
+	wall := func(msg string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return exec.CommandContext(ctx, "wall", msg).Run()
+	}
 	os.Exit(run(os.Getenv, "/", logind{}, wall, os.Stderr))
 }
 
