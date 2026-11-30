@@ -1,6 +1,7 @@
 # reboot-orchestrator — design
 
-**Status:** Draft 2026-11-29, for review.
+**Status:** Draft 2026-11-29; contrib, releases, the VM test and docs
+(§7.9–7.12) amended 2026-11-30.
 **Origin:** extracted from a production fleet's in-house reboot tooling
 (Matchory's `safe_reboot` Puppet module, in the private `matchory/platform`
 repo), which has rebooted that fleet nightly since October 2026.
@@ -132,6 +133,20 @@ required reboot); notifications (a drain hook can notify).
 
 Picked: **B, plus targets** (§7.6) for the phases where systemd's model fits
 (precondition, stop, health). Drain stays `.hook`-only. Go from the start.
+
+Contrib (§7.9) ships as **one package per integration, active on install**,
+the Debian norm. Rejected: one package with every hook off until an operator
+links it in (a second step for every user), one package with every hook on
+(installing it for one integration silently adds the others, e.g. delaying
+reboots for logged-in users), and example files only (every host copies
+scripts by hand). An apt collector of our own was dropped for the upstream
+one.
+
+The apt repository (§7.10) lives on **GitHub Pages**, beside the Releases
+that hold the same packages. Rejected: Cloudflare R2 behind our own domain
+(a bucket, a token and DNS for a project meant to stand alone) and a hosted
+service such as Cloudsmith (a third party holding the signing key between us
+and our hosts).
 
 ## 7. Design
 
@@ -465,9 +480,9 @@ missing.
 | `reboot_orchestrator_health_check_success` | Last health check (0/1) |
 | `reboot_orchestrator_last_health_check_success_timestamp_seconds` | Last successful health check |
 
-`run`, `health-check` and the hourly `metrics` write them. Generic alert
-rules ship in `contrib/prometheus/`: reboot overdue, unsuccessful runs in a
-row, host did not return healthy, paused for 24h, metrics stale.
+`run`, `health-check` and the hourly `metrics` write them, into
+`reboot-orchestrator-run.prom`, `reboot-orchestrator-health-check.prom` and
+`reboot-orchestrator-status.prom`. Generic alert rules: §7.9.
 
 ### 7.8 Commands
 
@@ -487,23 +502,127 @@ row, host did not return healthy, paused for 24h, metrics stale.
 
 ### 7.9 Contrib, in the same repo
 
-Optional packages or example files:
-- Puppet precondition: last run fresh and clean; temporary failure while a
-  run is in progress.
-- Docker precondition: blocked while a container carries a configurable
-  label.
-- Prometheus-alert precondition (kured's idea), with filters and the warning
-  to exclude the reboot alerts themselves.
-- Logged-in-user precondition: temporary failure while interactive sessions
-  exist, with a wall message and an override file (Zincati's idea);
-  `pam_systemd inhibit=` documented as the native alternative.
-- apt security-updates collector (`node_security_updates_pending` today).
-- Example drain hooks: `matchory/swarm-auto-drain`, Elasticsearch.
+**Packages.** Each integration is its own `.deb`, built by the same
+goreleaser config and released with the core, depending on
+`reboot-orchestrator (= <same version>)`. As with any Debian package,
+installing it turns it on: it ships one hook in
+`/usr/lib/reboot-orchestrator/hooks/`, and installing
+`reboot-orchestrator-docker` is the decision to gate reboots on Docker.
+Masking the hook (§7.3) or removing the package turns it off. A package
+without a usable default skips its hook (`ConditionPathExists=`) until it is
+configured.
+
+Each package ships one Go helper, `/usr/libexec/reboot-orchestrator/<name>`,
+a separate `main` under `contrib/<name>/` in this module (so the core's
+dependency limit, go-systemd and godbus, holds for contrib too). Helpers
+follow the hook contract (§7.4): exit 0, 75 or 1, the reason's first line in
+`$REBOOT_ORCHESTRATOR_REASON_FILE`. Settings come from environment variables
+in `/etc/reboot-orchestrator/contrib/<name>.env`, read through the hook's
+`EnvironmentFile=` (optional, `-` prefix, unless noted). A setting that does
+not parse makes the helper exit 1. The package ships no `.env` file; the
+variables are documented in `docs/contrib.md` and the helper's `--help`.
+
+| Package | Hook | Behaviour |
+|---|---|---|
+| `reboot-orchestrator-puppet` | `puppet.hook`, precondition | 75 while `agent_catalog_run.lock` exists (checked first, in `/opt/puppetlabs/puppet/cache/state/` and `/var/cache/puppet/state/`). Then reads the first existing `last_run_summary.yaml` of `/opt/puppetlabs/puppet/public/`, `/opt/puppetlabs/puppet/cache/state/`, `/var/cache/puppet/public/`, `/var/cache/puppet/state/`. 1 if none exists, it does not parse, its `last_run` is older than `PUPPET_MAX_AGE` (systemd time span, default `2h`), or `resources.failed`, `resources.failed_to_restart` or `events.failure` is above 0 |
+| `reboot-orchestrator-docker` | `docker.hook`, precondition | Exit 0 if no `dockerd` binary exists (`/usr/bin/dockerd`, `/usr/sbin/dockerd`): no Docker, no containers to protect, as in-house. Otherwise lists running containers through the Engine API on `/run/docker.sock` (no `docker` CLI), filtered by `DOCKER_BLOCK_LABEL` (`key` or `key=value`, default `reboot-orchestrator.block=true`). Any match: 1, the reason naming the containers. A missing socket, an API error or no answer within 60s: 1 |
+| `reboot-orchestrator-prometheus` | `prometheus-alerts.hook`, precondition, `ConditionPathExists=/etc/reboot-orchestrator/contrib/prometheus-alerts.env` (required there) | Runs the instant query `ALERTS{alertstate="firing",<PROMETHEUS_ALERT_SELECTOR>,alertname!~"<PROMETHEUS_ALERT_IGNORE>"}` against `PROMETHEUS_URL` (required; any Prometheus-compatible query API; userinfo in the URL is sent as basic auth). `PROMETHEUS_ALERT_SELECTOR` is required too, one or more label matchers (`instance=~"%H.*"`); unset or empty exits 1, since matching every alert in the fleet would hold every host. `%H` in the selector expands to the host name. `PROMETHEUS_ALERT_IGNORE` defaults to `RebootOrchestrator.*`. Any series: 75, the reason naming the alerts. Query error, non-200 or no answer within 30s: 1 |
+| `reboot-orchestrator-logged-in-users` | `logged-in-users.hook`, precondition | Lists logind sessions over D-Bus. 75 while any `user`-class session that is not closing has a TTY or a remote host, the reason naming the users; each such attempt also sends a `wall` message that a reboot is waiting for them to log out. Exit 0 while `/run/reboot-orchestrator/allow-logged-in-users` exists (in `/run`, so the override ends with the reboot) |
+
+Why these exit codes. Puppet and Docker block (1), as in-house: a failed
+Puppet run or an opt-out container holds the host for the night. Firing
+alerts and logged-in users usually clear within a window, so they retry
+(75). A Prometheus that cannot be queried blocks rather than retries: a run
+that ends `window_closed` night after night does not raise
+`consecutive_unsuccessful_runs`, a `blocked` one does.
+
+The docs for `-prometheus` carry kured's warning: the selector must not match
+the alerts the reboot itself causes (a host going down, its services
+restarting), or every reboot blocks the next host; ignoring
+`RebootOrchestrator.*` alone is not enough.
+
+The docs for `-logged-in-users` name `pam_systemd`'s `inhibit=` (systemd ≥
+262) as the native alternative: a login holds a shutdown inhibitor, which the
+runner honours (§7.4 step 5).
+
+Not shipped: an apt security-updates collector. Debian's and Ubuntu's
+`prometheus-node-exporter-collectors` exports `apt_upgrades_pending{origin}`;
+the docs show `apt_upgrades_pending{origin=~".*-security.*"}` for pending
+security updates.
+
+**Example drain hooks,** files in `contrib/examples/`, not packaged:
+- `swarm-auto-drain.hook`: drain is `POST /acquire` to the public
+  `matchory/swarm-auto-drain` coordinator (a public project, so naming it is
+  no Matchory assumption, §2) (`SWARM_AUTO_DRAIN_URL`); 200
+  drained, 409 (no free slot) and 503 (quorum) exit 75, anything else 1.
+  Restore is `POST /release`, which acts only if this node holds a slot, so
+  a node drained by hand stays drained.
+- `elasticsearch.hook` and its script: drain checks the cluster is green
+  (and, unless `REQUIRE_REPLICAS=0`, that every index has a replica), else
+  75; records whether allocation was already restricted; sets
+  `cluster.routing.allocation.enable=primaries` and flushes. Restore waits
+  for the node to rejoin, resets allocation unless it was restricted before,
+  and waits for yellow. One fleet lock group per cluster with one slot keeps
+  a second node from draining while the first recovers.
+
+**Alert rules** in `contrib/prometheus/reboot-orchestrator.rules.yml`, with
+`promtool test rules` tests beside them. Thresholds are defaults to copy and
+change:
+
+| Alert | Fires when |
+|---|---|
+| `RebootOrchestratorRebootOverdue` | Reboot required for more than 7 days |
+| `RebootOrchestratorUnsuccessfulRuns` | `consecutive_unsuccessful_runs` ≥ 3 |
+| `RebootOrchestratorHostDidNotReturnHealthy` | A reboot started more than 1h ago and no health check has succeeded since, or the last health check failed |
+| `RebootOrchestratorPaused` | Paused for 24h |
+| `RebootOrchestratorMetricsStale` | `reboot-orchestrator-status.prom` older than 2h (an invalid config stops the hourly `metrics` from writing it) |
 
 ### 7.10 Packaging and releases
 
-`.deb` packages and tarballs for amd64 and arm64 from tagged releases, on
-GitHub Releases and a signed apt repository. The timer ships disabled.
+**Packages.** `.deb` packages for amd64 and arm64 of the core and each
+contrib package, and tarballs of the core binary, built by goreleaser. The
+timer ships disabled.
+
+**Versions.** Tags `vX.Y.Z`, semantic versioning; the package version is the
+tag without `v`. The first public release is `v0.1.0`; the public API (§5)
+freezes at `v1.0.0`.
+
+**Signing key.** A dedicated release key: an offline primary key for
+certification only, and a signing subkey. The primary key's secret lives in
+a Bitwarden secure note, nowhere else. Only the signing subkey's secret
+goes into the GitHub environment `release`, which only `v*` tags can deploy
+to. The subkey signs the apt repository's `Release` (as `InRelease` and
+`Release.gpg`) and `checksums.txt` (as `checksums.txt.asc`). The public key
+and its fingerprint are in the README and served from the apt repository.
+Generating, renewing and rotating the key are steps in `docs/releasing.md`;
+they are done by hand.
+
+**Release workflow,** on a pushed `v*` tag:
+1. goreleaser builds everything and creates the GitHub Release with the
+   packages, tarballs, `checksums.txt` and `checksums.txt.asc`.
+2. The apt repository is built from the newest 5 releases (downloaded from
+   GitHub Releases, so a Pages deploy that replaces the whole site keeps the
+   older versions): `pool/main/…`, `dists/stable/main/binary-{amd64,arm64}/`,
+   metadata by `apt-ftparchive`, signed with the subkey.
+3. It is deployed to GitHub Pages
+   (`https://matchory.github.io/reboot-orchestrator/`) with the public key
+   as `reboot-orchestrator-archive-keyring.gpg`.
+
+Install, as the README shows it: the keyring into `/etc/apt/keyrings/`, an
+apt source `deb [signed-by=…] <Pages URL> stable main`.
+
+**Before publication.** The repository stays private until it is published,
+and nothing is published before then: no tag, no Release, no Pages site.
+The first tag comes when the repository goes public, before the first
+install in production. Until then, and after, every push to `main` and
+every PR runs the release workflow without publishing: a snapshot build,
+signed with a key generated in the job, an apt repository built the same
+way, and the core and every contrib package installed from it with `apt`
+(as a `file:` source with `signed-by=`) in each distro's test container.
+Enabling Pages and creating the `release` environment are steps in
+`docs/releasing.md`, done at publication.
+
+Actions are pinned by commit SHA.
 
 ### 7.11 Testing
 
@@ -514,11 +633,61 @@ GitHub Releases and a signed apt repository. The timer ships disabled.
   `matchory/platform`) gets a counterpart (conformance).
 - Integration tests in a systemd container per target distro: transient
   units, targets, inhibitors, the stop batch and its restart on failure.
-- One end-to-end VM test that reboots and checks restore, health check,
-  `boot_id` and metrics.
+- Contrib helpers: unit tests against fakes (an Engine API and a query API
+  served over `httptest`, a Unix socket for Docker; summary fixtures for
+  Puppet; a fake logind). In the containers, each contrib package installs,
+  and `run --dry-run` lists its hook (or its skip, for `-prometheus` without
+  config).
+- Alert rules: `promtool test rules`, one test per alert, firing and not
+  firing.
+- **End-to-end VM test** (`test/e2e/`), a CI job per target distro on
+  GitHub-hosted runners with KVM, amd64 only (arm64 packages are covered by
+  the container tests on arm64 runners, below). QEMU boots the distro's cloud image (pinned by serial and
+  sha256, bumped by hand, cached), with cloud-init seeding an SSH key. A
+  fake FleetLock server runs on the runner, reachable from the guest. The
+  test installs the snapshot `.deb`, adds a drain hook that writes a marker
+  on drain and another on restore, configures the fleet lock and the
+  textfile directory, enables the timer, creates `/run/reboot-required` and
+  runs `run --ignore-maintenance-window`. After the guest is back it checks:
+  `boot_id` changed; the drain and restore markers exist, in that order; the
+  health check succeeded (`reboot_orchestrator_health_check_success 1`); the
+  fake server saw `pre-reboot` before the reboot and `steady-state` after;
+  `status` shows no pending restore and no lock held. Runs on PRs and `main`.
+- **Runners.** The integration and package-install container tests run per
+  distro on amd64 and, on arm64 runners (`ubuntu-24.04-arm`), for the arm64
+  packages. While the repository is private, runners it cannot get (arm64,
+  KVM for the VM test) may be unavailable: the first PR of this work probes
+  them. A job whose runner is unavailable is built and committed but
+  switched off until publication, when it is switched on; the first tag
+  waits until every such job has passed once. Before then, those packages
+  are built but not installed in CI.
+
+### 7.12 User docs
+
+The README covers what the tool is, installing it from the apt repository,
+enabling the timer, pausing, and links to `docs/`:
+
+- `configuration.md`: every key of §7.2, maintenance windows and DST,
+  config drop-ins.
+- `hooks.md`: the hook contract (§7.3, §7.4, §7.6) for hook authors,
+  including that precondition and health target members must be
+  `Type=oneshot` without `RemainAfterExit=yes`.
+- `contrib.md`: each contrib package, its variables and defaults (the
+  Prometheus env file can hold credentials: mode 0600), kured's
+  alert warning, `pam_systemd inhibit=`, the alert rules,
+  `apt_upgrades_pending`.
+- `operations.md`: `status`, metrics; that an invalid config shows up only
+  through `RebootOrchestratorMetricsStale`, not the unsuccessful-runs
+  counter; recovering a host that stayed up after a failed reboot call
+  (reboot by hand, or `restore`, start the stop units, `release-lock`); the
+  recovery commands `release-lock --forget` and `forget-drain`, and when
+  each is right.
+- `releasing.md`: the release key, the `release` environment, Pages, the
+  CI jobs to switch on at publication (§7.11), tagging.
 
 ## 8. Left to the builder
 
-Go module layout and CLI library; release tooling and apt repo hosting;
-exact D-Bus calls; the test harness and how the VM test runs in CI; contrib
-packaging split; log wording.
+Go module layout and CLI library; exact D-Bus calls; how contrib helpers
+parse Puppet's summary within the dependency limit; the ES example script's
+language and API calls; the VM test's harness; exact alert expressions; log
+wording.
