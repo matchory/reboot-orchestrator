@@ -23,7 +23,7 @@ trap cleanup EXIT
 # would otherwise forbid. goreleaser is pinned by version (checksum-verified
 # through the Go sum database) and not tracked by Dependabot or Renovate:
 # bump it by hand.
-GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive
+GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive,sign
 debs=$(ls dist/*_"$arch".deb)
 
 export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"

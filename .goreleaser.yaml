@@ -143,3 +143,16 @@ nfpms:
 
 checksum:
   name_template: checksums.txt
+
+signs:
+  - artifacts: checksum
+    signature: "${artifact}.asc"
+    args:
+      - --batch
+      - --local-user
+      - "{{ .Env.GPG_FINGERPRINT }}"
+      - --output
+      - "${signature}"
+      - --armor
+      - --detach-sign
+      - "${artifact}"
