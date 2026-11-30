@@ -37,7 +37,7 @@ func loadSettings(getenv func(string) string, hostname string) (settings, error)
 		return settings{}, errors.New("PROMETHEUS_URL: not a valid URL")
 	}
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return settings{}, fmt.Errorf("PROMETHEUS_URL: want an http or https URL with a host, got %s", u.Redacted())
+		return settings{}, fmt.Errorf("PROMETHEUS_URL: want an http or https URL with a host, got %s", endpoint(u))
 	}
 	sel := strings.TrimSpace(getenv("PROMETHEUS_ALERT_SELECTOR"))
 	if sel == "" {
@@ -55,13 +55,18 @@ func loadSettings(getenv func(string) string, hostname string) (settings, error)
 	}, nil
 }
 
+// endpoint names the server for reasons: no username, password or query.
+func endpoint(u *url.URL) string {
+	return u.Scheme + "://" + u.Host + u.Path
+}
+
 func query(s settings) string {
 	return fmt.Sprintf(`ALERTS{alertstate="firing",%s,alertname!~"%s"}`, s.Selector, s.Ignore)
 }
 
 // check defers (75) while a matching alert fires. Any failure to get a clear
 // answer blocks, since firing alerts could not be ruled out. Error text is
-// built without the raw URL so credentials never reach the reason.
+// built from endpoint(), never the raw URL so credentials never reach the reason.
 func check(ctx context.Context, c *http.Client, s settings) (int, string) {
 	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
@@ -85,11 +90,11 @@ func check(ctx context.Context, c *http.Client, s settings) (int, string) {
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return hookexit.Fail, fmt.Sprintf("prometheus: %s: %v", s.URL.Redacted(), err)
+		return hookexit.Fail, fmt.Sprintf("prometheus: %s: %v", endpoint(s.URL), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return hookexit.Fail, fmt.Sprintf("prometheus: %s: HTTP %d", s.URL.Redacted(), resp.StatusCode)
+		return hookexit.Fail, fmt.Sprintf("prometheus: %s: HTTP %d", endpoint(s.URL), resp.StatusCode)
 	}
 	var body struct {
 		Status string

@@ -101,7 +101,7 @@ func TestReasonRedactsCredentials(t *testing.T) {
 	for name, base := range map[string]string{"500": failing.URL, "refused": closedURL} {
 		withUser := strings.Replace(base, "http://", "http://reader:s3cret@", 1)
 		code, reason := check(context.Background(), http.DefaultClient, testSettings(t, withUser))
-		if code != 1 || strings.Contains(reason, "s3cret") || !strings.HasPrefix(reason, "prometheus: ") {
+		if code != 1 || strings.Contains(reason, "s3cret") || strings.Contains(reason, "reader") || !strings.HasPrefix(reason, "prometheus: ") {
 			t.Errorf("%s: got %d, %q", name, code, reason)
 		}
 	}

@@ -29,8 +29,7 @@ Environment:
 	flag.Parse()
 	host, err := os.Hostname()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "hostname:", err)
-		os.Exit(hookexit.Fail)
+		os.Exit(hookexit.Finish(hookexit.Fail, "hostname: "+err.Error(), os.Getenv, os.Stderr))
 	}
 	os.Exit(run(os.Getenv, host, os.Stderr))
 }
