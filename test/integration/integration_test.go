@@ -493,6 +493,8 @@ esac
 	t.Cleanup(func() {
 		os.Remove("/etc/reboot-orchestrator/hooks/skeleton.hook")
 		os.RemoveAll("/var/lib/reboot-orchestrator/hooks/skeleton.hook")
+		os.Remove("/usr/local/libexec/skeleton")
+		os.RemoveAll("/tmp/skeleton-svc")
 	})
 	sh(t, "rebootctl test-hook skeleton.hook")
 	sh(t, "test -e /tmp/skeleton-svc/drained")

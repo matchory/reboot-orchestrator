@@ -14,6 +14,10 @@ Settings are environment variables in
 defaults below apply. A value that does not parse makes the hook fail (exit
 1). Each helper's `--help` lists its variables.
 
+A URL setting may carry `user:password@` for basic auth. Write a `/`, `?` or
+`#` in the password as `%2F`, `%3F` or `%23`: unescaped, they end the host
+part of the URL early.
+
 | Package | Hook | Settings file |
 |---|---|---|
 | `reboot-orchestrator-puppet` | `puppet.hook`, precondition | `puppet.env` |
@@ -155,10 +159,14 @@ redundancy is lost and nothing is rebuilding it, so a human looks first.
   is `resync`, `recover` or `reshape`. Exit 1 if the array is degraded and
   not recovering. A `check` or `repair` (the monthly scrub) passes: it
   resumes after the reboot. Arrays without redundancy (raid0, linear) pass.
-- ZFS, when `zpool` is installed: exit 75 while a pool resilvers, 1 for a
-  pool that is not `ONLINE` and not resilvering, or when `zpool status` does
-  not answer within 60 seconds. A scrub passes: it resumes after the reboot.
+- ZFS, when `zpool` is installed and the module loaded (`/dev/zfs`): exit 75
+  while a pool resilvers (dRAID's rebuild included), 1 for a pool that is
+  not `ONLINE` and not resilvering, or when `zpool status` does not answer
+  within 60 seconds. A scrub passes: it resumes after the reboot.
 - A host with neither passes.
+
+Anything degraded with nothing rebuilding it wins over a rebuild elsewhere:
+the run is `blocked`, so a human looks, rather than retried.
 
 A long rebuild ends the run `window_closed`; the next window tries again.
 

@@ -110,3 +110,30 @@ func TestNoZpoolPasses(t *testing.T) {
 	code, reason := checkZFS(t.Context(), "", time.Second)
 	want(t, code, reason, 0, "")
 }
+
+const zFaultedAndResilver = `  pool: tank
+ state: DEGRADED
+  scan: resilver in progress since Sun Nov 29 00:24:01 2026
+config:
+
+  pool: cold
+ state: FAULTED
+  scan: none requested
+config:
+`
+
+func TestZFSFaultedBeatsResilverElsewhere(t *testing.T) {
+	code, reason := checkZFS(t.Context(), fakeZpool(t, zFaultedAndResilver, 0, false), time.Second)
+	want(t, code, reason, 1, "cold: FAULTED")
+}
+
+func TestZFSDraidRebuildDefers(t *testing.T) {
+	for _, scan := range []string{
+		"resilver (draid1:1s-0) in progress since Sun Nov 29 00:24:01 2026",
+		"rebuild in progress since Sun Nov 29 00:24:01 2026",
+	} {
+		out := "  pool: tank\n state: DEGRADED\n  scan: " + scan + "\nconfig:\n"
+		code, reason := checkZFS(t.Context(), fakeZpool(t, out, 0, false), time.Second)
+		want(t, code, reason, 75, "tank: resilvering")
+	}
+}

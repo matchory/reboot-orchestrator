@@ -21,7 +21,9 @@ func checkMD(root string) (int, string) {
 		return hookexit.Fail, "md: " + err.Error()
 	}
 	slices.Sort(dirs)
-	var degraded string
+	// A degraded array that nothing rebuilds needs a human, so it wins over
+	// a rebuild elsewhere, which would only retry.
+	var rebuilding string
 	for _, dir := range dirs {
 		name := filepath.Base(filepath.Dir(dir))
 		action, err := readAttr(dir, "sync_action")
@@ -30,18 +32,21 @@ func checkMD(root string) (int, string) {
 		}
 		switch action {
 		case "resync", "recover", "reshape":
-			return hookexit.TempFail, name + ": " + action
+			if rebuilding == "" {
+				rebuilding = name + ": " + action
+			}
+			continue
 		}
 		d, err := readAttr(dir, "degraded")
 		if err != nil {
 			return hookexit.Fail, fmt.Sprintf("%s: %v", name, err)
 		}
-		if d != "" && d != "0" && degraded == "" {
-			degraded = name
+		if d != "" && d != "0" {
+			return hookexit.Fail, name + ": degraded"
 		}
 	}
-	if degraded != "" {
-		return hookexit.Fail, degraded + ": degraded"
+	if rebuilding != "" {
+		return hookexit.TempFail, rebuilding
 	}
 	return hookexit.Pass, ""
 }

@@ -82,3 +82,11 @@ func TestNoMDPasses(t *testing.T) {
 	code, reason := checkMD(root)
 	want(t, code, reason, 0, "")
 }
+
+func TestMDDegradedBeatsRebuildElsewhere(t *testing.T) {
+	root := t.TempDir()
+	mdArray(t, root, "md0", map[string]string{"level": "raid1", "sync_action": "idle", "degraded": "1"})
+	mdArray(t, root, "md1", map[string]string{"level": "raid1", "sync_action": "resync", "degraded": "0"})
+	code, reason := checkMD(root)
+	want(t, code, reason, 1, "md0: degraded")
+}

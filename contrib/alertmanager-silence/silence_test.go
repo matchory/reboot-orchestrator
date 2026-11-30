@@ -22,6 +22,7 @@ type fakeAM struct {
 	deleted []string
 	state   string // of the silence GET returns; "" answers 404
 	fail    int    // answer every request with this status
+	delFail int    // answer DELETE with this status (Alertmanager 0.25 answers 500 for a silence it no longer has)
 }
 
 func (f *fakeAM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -53,6 +54,10 @@ func (f *fakeAM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == http.MethodDelete && r.URL.Path == "/am/api/v2/silence/old-id":
 		f.deleted = append(f.deleted, "old-id")
+		if f.delFail != 0 {
+			w.WriteHeader(f.delFail)
+			return
+		}
 		if f.state == "" {
 			http.NotFound(w, r)
 		}
@@ -224,5 +229,31 @@ func TestReasonRedactsCredentials(t *testing.T) {
 	code, reason := drain(t.Context(), s, t.TempDir(), now)
 	if code != 1 || strings.Contains(reason, "s3cret") || !strings.HasPrefix(reason, "alertmanager: ") {
 		t.Fatalf("got %d %q", code, reason)
+	}
+}
+
+func TestRestoreAbortedDeleteErrorOnGoneSilencePasses(t *testing.T) {
+	for _, state := range []string{"", "expired"} {
+		f, srv := newAM(t)
+		f.state, f.delFail = state, 500
+		dir := t.TempDir()
+		writeID(t, dir, "old-id")
+		code, reason := restore(t.Context(), testSettings(t, srv, f), dir, "aborted", now)
+		want(t, code, reason, 0)
+		if readID(dir) != "" {
+			t.Fatalf("state %q: id kept", state)
+		}
+	}
+}
+
+func TestRestoreAbortedDeleteErrorOnActiveSilenceFails(t *testing.T) {
+	f, srv := newAM(t)
+	f.delFail = 500
+	dir := t.TempDir()
+	writeID(t, dir, "old-id")
+	code, reason := restore(t.Context(), testSettings(t, srv, f), dir, "aborted", now)
+	want(t, code, reason, 1)
+	if readID(dir) != "old-id" {
+		t.Fatal("id dropped while the silence is still active")
 	}
 }

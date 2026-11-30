@@ -87,7 +87,16 @@ func restore(ctx context.Context, s settings, stateDir, restoreCtx string, now t
 		return hookexit.Pass, ""
 	}
 
+	cur, gone, code, reason := get(ctx, s, id)
+	if code != hookexit.Pass {
+		return code, reason
+	}
+	if gone {
+		return done()
+	}
 	if restoreCtx == "aborted" {
+		// Asked first: Alertmanager 0.25 answers a DELETE of a silence it
+		// has dropped with 500, which would fail this restore for good.
 		status, err := s.api().Do(ctx, http.MethodDelete, "/api/v2/silence/"+url.PathEscape(id), nil, nil, nil)
 		if err != nil {
 			return fail(err)
@@ -98,20 +107,8 @@ func restore(ctx context.Context, s settings, stateDir, restoreCtx string, now t
 		return done()
 	}
 
-	var cur silence
-	status, err := s.api().Do(ctx, http.MethodGet, "/api/v2/silence/"+url.PathEscape(id), nil, nil, &cur)
-	if err != nil {
-		return fail(err)
-	}
-	if status == http.StatusNotFound {
-		return done()
-	}
-	if status/100 != 2 {
-		return failStatus(s, status)
-	}
 	end := now.Add(s.Grace)
-	expired := cur.Status != nil && cur.Status.State == "expired"
-	if expired || !cur.EndsAt.After(end) {
+	if !cur.EndsAt.After(end) {
 		return done()
 	}
 	cur.ID, cur.EndsAt, cur.Status = id, end, nil
@@ -119,6 +116,24 @@ func restore(ctx context.Context, s settings, stateDir, restoreCtx string, now t
 		return code, reason
 	}
 	return done()
+}
+
+// get reads silence id; gone is true when Alertmanager no longer has it or
+// it has expired.
+func get(ctx context.Context, s settings, id string) (cur silence, gone bool, code int, reason string) {
+	status, err := s.api().Do(ctx, http.MethodGet, "/api/v2/silence/"+url.PathEscape(id), nil, nil, &cur)
+	if err != nil {
+		code, reason = fail(err)
+		return cur, false, code, reason
+	}
+	if status == http.StatusNotFound {
+		return cur, true, hookexit.Pass, ""
+	}
+	if status/100 != 2 {
+		code, reason = failStatus(s, status)
+		return cur, false, code, reason
+	}
+	return cur, cur.Status != nil && cur.Status.State == "expired", hookexit.Pass, ""
 }
 
 func post(ctx context.Context, s settings, sil silence) (string, int, string) {

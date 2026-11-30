@@ -102,6 +102,11 @@ func drain(ctx context.Context, cli cliRunner, stateDir string) (int, string) {
 		}
 		return hookexit.Pass, ""
 	}
+	// A marker left from a cycle whose restore never finished is not an
+	// operator's hold: this drain is ours, so its restore must revive.
+	if err := os.Remove(filepath.Join(stateDir, markerFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return hookexit.Fail, "clearing the maintenance marker: " + err.Error()
+	}
 	out, code, err := cli(ctx, "rabbitmq-upgrade", "-q", "drain")
 	if err != nil {
 		return hookexit.Fail, "rabbitmq: " + err.Error()

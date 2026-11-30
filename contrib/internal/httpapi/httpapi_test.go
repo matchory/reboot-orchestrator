@@ -103,3 +103,13 @@ func TestParseURLRawUserinfoErrorHidesIt(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestParseURLEscapedSlashInPassword(t *testing.T) {
+	u, err := ParseURL("X_URL", "https://u:12%2Fb@es:9200")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pw, _ := u.User.Password(); pw != "12/b" || u.Host != "es:9200" {
+		t.Fatalf("got %q %q", pw, u.Host)
+	}
+}

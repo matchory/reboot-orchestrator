@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/contrib/internal/hookexit"
@@ -33,9 +34,15 @@ No settings.
 }
 
 func run(ctx context.Context, getenv func(string) string, root, zpool string, timeout time.Duration, stderr io.Writer) int {
+	// zpool without the module loaded has no pools to report, only an error.
+	if _, err := os.Stat(filepath.Join(root, "dev/zfs")); err != nil {
+		zpool = ""
+	}
 	code, reason := checkMD(root)
-	if code == hookexit.Pass {
-		code, reason = checkZFS(ctx, zpool, timeout)
+	if code != hookexit.Fail {
+		if zc, zr := checkZFS(ctx, zpool, timeout); zc == hookexit.Fail || code == hookexit.Pass {
+			code, reason = zc, zr
+		}
 	}
 	return hookexit.Finish(code, reason, getenv, stderr)
 }

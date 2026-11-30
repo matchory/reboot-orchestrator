@@ -192,3 +192,17 @@ func TestUnknownAction(t *testing.T) {
 		t.Fatalf("got %d", code)
 	}
 }
+
+func TestDrainClearsStaleMarker(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, markerFile), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cli := &fakeCLI{answers: map[string][]answer{status: {inMaintenance(false)}, drainCmd: {{}}}}
+	if code, reason := do(t, cli, dir, "drain"); code != 0 {
+		t.Fatalf("got %d %q", code, reason)
+	}
+	if _, err := os.Stat(filepath.Join(dir, markerFile)); err == nil {
+		t.Fatal("a stale marker survived a drain this hook did; the restore would leave the node in maintenance")
+	}
+}

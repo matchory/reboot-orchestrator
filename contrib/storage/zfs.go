@@ -54,19 +54,23 @@ func checkZFS(ctx context.Context, zpool string, timeout time.Duration) (int, st
 				pools[len(pools)-1].state = v
 			}
 		case "scan":
-			if len(pools) > 0 && strings.HasPrefix(v, "resilver in progress") {
+			// "resilver in progress", dRAID's "resilver (draid1:1s-0) in
+			// progress" and its sequential "rebuild in progress".
+			rebuild := strings.HasPrefix(v, "resilver") || strings.HasPrefix(v, "rebuild")
+			if len(pools) > 0 && rebuild && strings.Contains(v, "in progress") {
 				pools[len(pools)-1].resilver = true
 			}
+		}
+	}
+	// As for md: a pool down with nothing rebuilding wins over a resilver.
+	for _, p := range pools {
+		if !p.resilver && p.state != "ONLINE" {
+			return hookexit.Fail, p.name + ": " + p.state
 		}
 	}
 	for _, p := range pools {
 		if p.resilver {
 			return hookexit.TempFail, p.name + ": resilvering"
-		}
-	}
-	for _, p := range pools {
-		if p.state != "ONLINE" {
-			return hookexit.Fail, p.name + ": " + p.state
 		}
 	}
 	return hookexit.Pass, ""

@@ -125,7 +125,9 @@ sudo rebootctl test-hook elasticsearch.hook --restore --after-boot   # as after 
 ```
 
 It records nothing: a drain it runs stays in effect until you run its
-restore. It does not run stop hooks, refuses a hook whose drain is pending a
+restore. Run the restore before the next real run: that run's drain starts
+over, and whatever the test drain left (a silence, a marker in
+`$STATE_DIRECTORY`) is then only undone by its own expiry, if it has one. It does not run stop hooks, refuses a hook whose drain is pending a
 real restore (run `rebootctl restore` instead), and refuses while a run or
 a health check is in progress. A target member is named by its unit,
 `rebootctl test-hook db-ok.service`.
