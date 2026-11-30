@@ -1,0 +1,5 @@
+[Hook]
+Description=The web service answers
+Phase=health
+ExecStart=/usr/bin/curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:8080/healthz
+User=nobody
