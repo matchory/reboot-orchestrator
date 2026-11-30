@@ -644,7 +644,7 @@ Actions are pinned by commit SHA.
 - **End-to-end VM test** (`test/e2e/`), a CI job per target distro on
   GitHub-hosted runners with KVM, amd64 only (arm64 packages are covered by
   the container tests on arm64 runners, below). QEMU boots the distro's cloud image (pinned by serial and
-  sha256, bumped by hand, cached), with cloud-init seeding an SSH key. A
+  the checksum the distro publishes, bumped by hand, cached), with cloud-init seeding an SSH key. A
   fake FleetLock server runs on the runner, reachable from the guest. The
   test installs the snapshot `.deb`, adds a drain hook that writes a marker
   on drain and another on restore, configures the fleet lock and the
