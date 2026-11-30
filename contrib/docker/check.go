@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -17,6 +18,9 @@ import (
 
 	"github.com/matchory/reboot-orchestrator/contrib/internal/hookexit"
 )
+
+// maxBody caps the answer; a truncated body fails to decode and so blocks.
+const maxBody = 8 << 20
 
 var dockerdPaths = []string{"usr/bin/dockerd", "usr/sbin/dockerd"}
 
@@ -79,7 +83,7 @@ func labelled(ctx context.Context, sock, label string, timeout time.Duration) ([
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	var containers []struct{ Names []string }
-	if err := json.NewDecoder(resp.Body).Decode(&containers); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&containers); err != nil {
 		return nil, err
 	}
 	var names []string

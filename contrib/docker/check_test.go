@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -54,12 +55,12 @@ func serve(t *testing.T, root string, h http.HandlerFunc) {
 
 func TestNoDockerdPasses(t *testing.T) {
 	root := shortRoot(t)
-	called := false
-	serve(t, root, func(http.ResponseWriter, *http.Request) { called = true })
+	var called atomic.Bool
+	serve(t, root, func(http.ResponseWriter, *http.Request) { called.Store(true) })
 	if code, reason := check(t.Context(), root, label, time.Second); code != 0 || reason != "" {
 		t.Errorf("got %d, %q", code, reason)
 	}
-	if called {
+	if called.Load() {
 		t.Error("request sent without dockerd")
 	}
 }
