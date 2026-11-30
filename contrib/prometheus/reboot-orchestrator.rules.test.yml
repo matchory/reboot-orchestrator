@@ -1,0 +1,152 @@
+rule_files:
+  - reboot-orchestrator.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: reboot overdue
+    interval: 1m
+    input_series:
+      # Required for 8 days: overdue.
+      - series: 'reboot_orchestrator_reboot_required{instance="a",job="j"}'
+        values: '1x12000'
+      - series: 'reboot_orchestrator_reboot_required_since_timestamp_seconds{instance="a",job="j"}'
+        values: '0x12000'
+      # Required for 6 days: not overdue yet.
+      - series: 'reboot_orchestrator_reboot_required{instance="b",job="j"}'
+        values: '1x12000'
+      - series: 'reboot_orchestrator_reboot_required_since_timestamp_seconds{instance="b",job="j"}'
+        values: '172800x12000'
+      # Not required: the old timestamp does not matter.
+      - series: 'reboot_orchestrator_reboot_required{instance="c",job="j"}'
+        values: '0x12000'
+      - series: 'reboot_orchestrator_reboot_required_since_timestamp_seconds{instance="c",job="j"}'
+        values: '0x12000'
+    alert_rule_test:
+      - eval_time: 8d
+        alertname: RebootOrchestratorRebootOverdue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: a
+              job: j
+            exp_annotations:
+              summary: "a has needed a reboot for over 7 days and none has happened; check `reboot-orchestrator status`"
+
+  - name: unsuccessful runs
+    interval: 1m
+    input_series:
+      - series: 'reboot_orchestrator_consecutive_unsuccessful_runs{instance="two",job="j"}'
+        values: '2x10'
+      - series: 'reboot_orchestrator_consecutive_unsuccessful_runs{instance="three",job="j"}'
+        values: '3x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RebootOrchestratorUnsuccessfulRuns
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: three
+              job: j
+            exp_annotations:
+              summary: "three: the last 3 or more reboot-orchestrator runs were unsuccessful; run `journalctl -u reboot-orchestrator` for the reason"
+
+  - name: host did not return healthy
+    interval: 1m
+    input_series:
+      # Rebooted, health-check file never written.
+      - series: 'reboot_orchestrator_last_reboot_timestamp_seconds{instance="never",job="j"}'
+        values: '0x200'
+      # Rebooted, last success predates the reboot.
+      - series: 'reboot_orchestrator_last_reboot_timestamp_seconds{instance="stale",job="j"}'
+        values: '1000x200'
+      - series: 'reboot_orchestrator_last_health_check_success_timestamp_seconds{instance="stale",job="j"}'
+        values: '500x200'
+      # Rebooted, healthy again afterwards.
+      - series: 'reboot_orchestrator_last_reboot_timestamp_seconds{instance="ok",job="j"}'
+        values: '1000x200'
+      - series: 'reboot_orchestrator_last_health_check_success_timestamp_seconds{instance="ok",job="j"}'
+        values: '1500x200'
+      - series: 'reboot_orchestrator_health_check_success{instance="ok",job="j"}'
+        values: '1x200'
+      # Rebooted less than an hour ago, no health check yet: too early.
+      - series: 'reboot_orchestrator_last_reboot_timestamp_seconds{instance="fresh",job="j"}'
+        values: '3000x200'
+      # Latest health check failed.
+      - series: 'reboot_orchestrator_health_check_success{instance="failing",job="j"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RebootOrchestratorHostDidNotReturnHealthy
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: never
+              job: j
+            exp_annotations:
+              summary: "never did not return healthy after its reboot; run `journalctl -u reboot-orchestrator-health-check`"
+          - exp_labels:
+              severity: critical
+              instance: stale
+              job: j
+            exp_annotations:
+              summary: "stale did not return healthy after its reboot; run `journalctl -u reboot-orchestrator-health-check`"
+          - exp_labels:
+              severity: critical
+              instance: failing
+              job: j
+            exp_annotations:
+              summary: "failing did not return healthy after its reboot; run `journalctl -u reboot-orchestrator-health-check`"
+      # The hour grace plus the 10m `for` have not passed yet for the others.
+      - eval_time: 65m
+        alertname: RebootOrchestratorHostDidNotReturnHealthy
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: failing
+              job: j
+            exp_annotations:
+              summary: "failing did not return healthy after its reboot; run `journalctl -u reboot-orchestrator-health-check`"
+
+  - name: paused
+    interval: 1m
+    input_series:
+      - series: 'reboot_orchestrator_paused{instance="paused",job="j"}'
+        values: '1x2000'
+      - series: 'reboot_orchestrator_paused{instance="running",job="j"}'
+        values: '0x2000'
+      # Paused for less than 24h.
+      - series: 'reboot_orchestrator_paused{instance="brief",job="j"}'
+        values: '0x1000 1x1000'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: RebootOrchestratorPaused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: paused
+              job: j
+            exp_annotations:
+              summary: "paused has been paused for over 24h; run `reboot-orchestrator status` for the reason"
+
+  - name: metrics stale
+    interval: 1m
+    input_series:
+      - series: 'node_textfile_mtime_seconds{instance="stale",job="j",file="/var/lib/node_exporter/reboot-orchestrator-status.prom"}'
+        values: '0x300'
+      - series: 'node_textfile_mtime_seconds{instance="fresh",job="j",file="/var/lib/node_exporter/reboot-orchestrator-status.prom"}'
+        values: '0+60x300'
+      # Other textfiles do not count.
+      - series: 'node_textfile_mtime_seconds{instance="other",job="j",file="/var/lib/node_exporter/other.prom"}'
+        values: '0x300'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: RebootOrchestratorMetricsStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: stale
+              job: j
+              file: /var/lib/node_exporter/reboot-orchestrator-status.prom
+            exp_annotations:
+              summary: "stale: reboot-orchestrator metrics were last written over 2h ago; check `systemctl status reboot-orchestrator.timer`"

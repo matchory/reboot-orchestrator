@@ -1,0 +1,48 @@
+groups:
+  - name: reboot-orchestrator
+    rules:
+      - alert: RebootOrchestratorRebootOverdue
+        expr: reboot_orchestrator_reboot_required == 1 and time() - reboot_orchestrator_reboot_required_since_timestamp_seconds > 7 * 86400
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} has needed a reboot for over 7 days and none has happened; check `reboot-orchestrator status`"
+
+      - alert: RebootOrchestratorUnsuccessfulRuns
+        expr: reboot_orchestrator_consecutive_unsuccessful_runs >= 3
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: the last 3 or more reboot-orchestrator runs were unsuccessful; run `journalctl -u reboot-orchestrator` for the reason"
+
+      - alert: RebootOrchestratorHostDidNotReturnHealthy
+        expr: >-
+          (time() - reboot_orchestrator_last_reboot_timestamp_seconds > 3600)
+          and (
+            (reboot_orchestrator_last_reboot_timestamp_seconds > reboot_orchestrator_last_health_check_success_timestamp_seconds)
+            or (reboot_orchestrator_last_reboot_timestamp_seconds unless reboot_orchestrator_last_health_check_success_timestamp_seconds)
+          )
+          or reboot_orchestrator_health_check_success == 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} did not return healthy after its reboot; run `journalctl -u reboot-orchestrator-health-check`"
+
+      - alert: RebootOrchestratorPaused
+        expr: reboot_orchestrator_paused == 1
+        for: 24h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} has been paused for over 24h; run `reboot-orchestrator status` for the reason"
+
+      - alert: RebootOrchestratorMetricsStale
+        expr: time() - node_textfile_mtime_seconds{file=~".*reboot-orchestrator-status\\.prom"} > 7200
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: reboot-orchestrator metrics were last written over 2h ago; check `systemctl status reboot-orchestrator.timer`"
