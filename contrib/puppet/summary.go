@@ -64,8 +64,8 @@ func parseSummary(r io.Reader) (Summary, error) {
 			return Summary{}, fmt.Errorf("%s.%s is missing", f.section, f.key)
 		}
 		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			return Summary{}, fmt.Errorf("%s.%s: %q is not an integer", f.section, f.key, v)
+		if err != nil || n < 0 {
+			return Summary{}, fmt.Errorf("%s.%s: %q is not a non-negative integer", f.section, f.key, v)
 		}
 		*f.dst = n
 	}

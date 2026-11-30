@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -24,17 +26,16 @@ var summaryPaths = []string{
 // check returns the hook's exit code and the reason for it. root is the
 // filesystem root the Puppet paths hang off.
 func check(root string, now time.Time, maxAge time.Duration) (int, string) {
-	for _, p := range lockPaths {
-		if _, err := os.Stat(filepath.Join(root, p)); err == nil {
-			return hookexit.TempFail, "puppet run in progress"
-		}
+	lock, err := firstExisting(root, lockPaths)
+	if err != nil {
+		return hookexit.Fail, fmt.Sprintf("puppet lock: %v", err)
 	}
-	var path string
-	for _, p := range summaryPaths {
-		if _, err := os.Stat(filepath.Join(root, p)); err == nil {
-			path = filepath.Join(root, p)
-			break
-		}
+	if lock != "" {
+		return hookexit.TempFail, "puppet run in progress"
+	}
+	path, err := firstExisting(root, summaryPaths)
+	if err != nil {
+		return hookexit.Fail, fmt.Sprintf("puppet last_run_summary.yaml: %v", err)
 	}
 	if path == "" {
 		return hookexit.Fail, "no puppet last_run_summary.yaml"
@@ -48,11 +49,32 @@ func check(root string, now time.Time, maxAge time.Duration) (int, string) {
 	if err != nil {
 		return hookexit.Fail, fmt.Sprintf("puppet last_run_summary.yaml: %v", err)
 	}
-	if age := now.Sub(time.Unix(s.LastRun, 0)); age > maxAge {
+	age := now.Sub(time.Unix(s.LastRun, 0))
+	if age < 0 {
+		return hookexit.Fail, "puppet last_run is in the future"
+	}
+	if age > maxAge {
 		return hookexit.Fail, fmt.Sprintf("puppet last run was %s ago (more than %s)", age, maxAge)
 	}
 	if s.Failed > 0 || s.FailedToRestart > 0 || s.Failure > 0 {
 		return hookexit.Fail, "puppet last run had failures"
 	}
 	return hookexit.Pass, ""
+}
+
+// firstExisting returns the first of paths present under root, "" if none.
+// An error other than absence (an unreadable directory, say) is returned, not
+// skipped: a path that cannot be examined must not read as absent.
+func firstExisting(root string, paths []string) (string, error) {
+	for _, p := range paths {
+		full := filepath.Join(root, p)
+		_, err := os.Stat(full)
+		if err == nil {
+			return full, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+	}
+	return "", nil
 }

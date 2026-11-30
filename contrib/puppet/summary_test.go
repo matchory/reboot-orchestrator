@@ -48,6 +48,7 @@ func TestParseSummaryRejectsGarbage(t *testing.T) {
 		"bad count":   strings.Replace(fixture, "failed: 0", "failed: many", 1),
 		"no last_run": strings.Replace(fixture, "  last_run: 1764460800\n", "", 1),
 		"no events":   strings.Split(fixture, "events:")[0],
+		"negative":    strings.Replace(fixture, "failed: 0", "failed: -1", 1),
 		"empty":       "",
 	}
 	for name, in := range tests {

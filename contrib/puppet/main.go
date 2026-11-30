@@ -4,6 +4,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -22,10 +23,14 @@ Environment:
 `)
 	}
 	flag.Parse()
-	maxAge, err := hookexit.EnvDuration(os.Getenv, "PUPPET_MAX_AGE", 2*time.Hour)
+	os.Exit(run(os.Getenv, "/", time.Now(), os.Stderr))
+}
+
+func run(getenv func(string) string, root string, now time.Time, stderr io.Writer) int {
+	maxAge, err := hookexit.EnvDuration(getenv, "PUPPET_MAX_AGE", 2*time.Hour)
 	if err != nil {
-		os.Exit(hookexit.Finish(hookexit.Fail, "PUPPET_MAX_AGE: "+err.Error(), os.Getenv, os.Stderr))
+		return hookexit.Finish(hookexit.Fail, "PUPPET_MAX_AGE: "+err.Error(), getenv, stderr)
 	}
-	code, reason := check("/", time.Now(), maxAge)
-	os.Exit(hookexit.Finish(code, reason, os.Getenv, os.Stderr))
+	code, reason := check(root, now, maxAge)
+	return hookexit.Finish(code, reason, getenv, stderr)
 }

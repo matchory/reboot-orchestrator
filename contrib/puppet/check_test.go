@@ -111,3 +111,33 @@ func TestSummaryWithoutSectionsBlocks(t *testing.T) {
 		t.Errorf("got %d, %q", code, reason)
 	}
 }
+
+func TestFutureLastRunBlocks(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, stateDir+"last_run_summary.yaml", summaryYAML(now.Unix()+60, 0, 0, 0))
+	code, reason := check(root, now, 2*time.Hour)
+	if code != 1 || reason != "puppet last_run is in the future" {
+		t.Errorf("got %d, %q", code, reason)
+	}
+}
+
+func TestUnreadableSummaryBlocks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, stateDir, "last_run_summary.yaml"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code, reason := check(root, now, 2*time.Hour)
+	if code != 1 || !strings.HasPrefix(reason, "puppet last_run_summary.yaml: ") {
+		t.Errorf("got %d, %q", code, reason)
+	}
+}
+
+func TestStatErrorBlocks(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "var", "a file where a directory should be")
+	put(t, root, "opt/puppetlabs/puppet/public/other", "")
+	code, reason := check(root, now, 2*time.Hour)
+	if code != 1 || !strings.Contains(reason, "var/cache/puppet") {
+		t.Errorf("got %d, %q", code, reason)
+	}
+}
