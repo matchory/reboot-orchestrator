@@ -108,7 +108,7 @@ enough. kured gives its users the same warning.
 Defers the reboot (exit 75) while anyone is logged in: a logind session of
 class `user` that is not closing and has a TTY or a remote host. Each such
 attempt also sends a `wall` message telling the users a reboot waits for them
-to log out. Exit 1 if logind cannot be queried. No settings.
+to log out, except in `run --dry-run`. Exit 1 if logind cannot be queried. No settings.
 
 To let the reboot proceed anyway, until it happens:
 

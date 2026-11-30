@@ -303,7 +303,8 @@ effective timeout (a timeout kills the whole cgroup),
 journal under that unit, and `StateDirectory=reboot-orchestrator/hooks/<hook>`
 so the hook gets a `$STATE_DIRECTORY` that survives the reboot. Environment
 also carries `REBOOT_ORCHESTRATOR_PHASE`, `REBOOT_ORCHESTRATOR_ACTION`
-(`start` or `restore`) and `REBOOT_ORCHESTRATOR_REASON_FILE`.
+(`start` or `restore`), `REBOOT_ORCHESTRATOR_REASON_FILE`, and in a dry run
+`REBOOT_ORCHESTRATOR_DRY_RUN=1` (unset otherwise).
 
 **Ordering** within a phase: topological sort over `After=`/`Before=`, ties
 by name in byte order. A cycle, an `After=` naming nothing known, or any
@@ -324,7 +325,9 @@ else or a timeout is a failure.
 - **Reason:** the first line written to `$REBOOT_ORCHESTRATOR_REASON_FILE`
   becomes the run's reason (`drain elasticsearch.hook: cluster yellow`);
   without one, `<phase> <hook> exited <rc>` or `killed after <n>s`.
-- **Preconditions** must not change state; `run --dry-run` runs them.
+- **Preconditions** must not change state; `run --dry-run` runs them. In a
+  dry run `REBOOT_ORCHESTRATOR_DRY_RUN=1` is set so a hook can skip side
+  effects like notifications.
 - **Restore** is one idempotent action for both cases. After an aborted
   attempt it runs for every drain that started, the failing one included,
   most recent first, right away. After a reboot it runs from

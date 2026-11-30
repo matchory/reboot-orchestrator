@@ -8,8 +8,10 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/hookexec"
 )
 
-func (r *Runner) runPrecondition(ctx context.Context, h hook.Hook) (stepResult, Report) {
-	a, err := r.exec().Prepare(h, "start")
+func (r *Runner) runPrecondition(ctx context.Context, h hook.Hook, dryRun bool) (stepResult, Report) {
+	x := r.exec()
+	x.DryRun = dryRun
+	a, err := x.Prepare(h, "start")
 	if err != nil {
 		return stop, Report{Blocked, fmt.Sprintf("precondition %s: %v", h.Name, err)}
 	}

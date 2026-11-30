@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,16 @@ func TestRunLogsHookStart(t *testing.T) {
 	for _, s := range []string{"hook=m.service", "phase=precondition", `description="Database is in sync"`} {
 		if !strings.Contains(log.String(), s) {
 			t.Fatalf("log %q lacks %s", log.String(), s)
+		}
+	}
+}
+
+func TestSpecDryRunEnvironment(t *testing.T) {
+	h := hook.Hook{Name: "x.hook", Phase: hook.Precondition, ExecStart: []string{"/bin/true"}}
+	for _, dry := range []bool{false, true} {
+		x := Exec{Paths: paths.Paths{Root: t.TempDir()}, DryRun: dry}
+		if got := slices.Contains(x.Spec(h, "start").Env, "REBOOT_ORCHESTRATOR_DRY_RUN=1"); got != dry {
+			t.Fatalf("DryRun %v: env %v", dry, x.Spec(h, "start").Env)
 		}
 	}
 }

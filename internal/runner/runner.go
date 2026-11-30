@@ -188,7 +188,7 @@ func (r *Runner) attempt(ctx context.Context, rn *run) (stepResult, Report) {
 	}
 
 	for _, h := range hooks[hook.Precondition] {
-		if res, rep := r.runPrecondition(ctx, h); res != proceed {
+		if res, rep := r.runPrecondition(ctx, h, rn.o.DryRun); res != proceed {
 			return res, rep
 		}
 	}

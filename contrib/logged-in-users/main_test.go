@@ -23,3 +23,21 @@ func TestRunNoSessionsPasses(t *testing.T) {
 		t.Errorf("code = %d, stderr %q", got, stderr.String())
 	}
 }
+
+func TestRunDryRunDoesNotWall(t *testing.T) {
+	l := &fakeLister{sessions: []session{{User: "alice", TTY: "pts/0", Class: "user", State: "active"}}}
+	getenv := func(k string) string {
+		if k == "REBOOT_ORCHESTRATOR_DRY_RUN" {
+			return "1"
+		}
+		return ""
+	}
+	var stderr bytes.Buffer
+	var w walls
+	if got := run(getenv, t.TempDir(), l, w.wall, &stderr); got != 75 {
+		t.Errorf("code = %d, stderr %q", got, stderr.String())
+	}
+	if len(w.msgs) != 0 {
+		t.Errorf("wall called in a dry run: %v", w.msgs)
+	}
+}

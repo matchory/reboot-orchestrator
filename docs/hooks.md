@@ -88,6 +88,7 @@ once it exits, so it leaves no failed unit behind. The command gets:
 | `REBOOT_ORCHESTRATOR_PHASE` | The phase. |
 | `REBOOT_ORCHESTRATOR_ACTION` | `start`, or `restore` for `ExecRestore=`. |
 | `REBOOT_ORCHESTRATOR_REASON_FILE` | Where to write a reason (below). |
+| `REBOOT_ORCHESTRATOR_DRY_RUN` | `1` in `run --dry-run`, unset otherwise. |
 | `STATE_DIRECTORY` | A directory of its own under `/var/lib/reboot-orchestrator/hooks/` that survives the reboot. |
 
 ### Ordering
@@ -121,7 +122,9 @@ the `reboot_orchestrator_last_outcome` metric. Without it the reason is
 `<phase> <hook> exited <code>`, or that it was killed after its timeout. Keep
 secrets out of it.
 
-**Preconditions** must not change anything: `run --dry-run` runs them.
+**Preconditions** must not change anything: `run --dry-run` runs them, with
+`REBOOT_ORCHESTRATOR_DRY_RUN=1` set so a hook can skip side effects such as
+notifications.
 `reboot-orchestrator defer-while-active <glob>…` is a ready-made one that
 exits 75 while a matching unit is active or activating:
 
