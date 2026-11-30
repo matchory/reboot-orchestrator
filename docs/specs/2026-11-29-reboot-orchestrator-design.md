@@ -504,7 +504,8 @@ missing.
 
 **Packages.** Each integration is its own `.deb`, built by the same
 goreleaser config and released with the core, depending on
-`reboot-orchestrator (= <same version>)`. As with any Debian package,
+`reboot-orchestrator` (unversioned: every package ships from the same tag, and
+a contrib hook that comes to need a newer core states `>=` that version). As with any Debian package,
 installing it turns it on: it ships one hook in
 `/usr/lib/reboot-orchestrator/hooks/`, and installing
 `reboot-orchestrator-docker` is the decision to gate reboots on Docker.
