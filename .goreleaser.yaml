@@ -5,8 +5,8 @@ project_name: reboot-orchestrator
 builds:
   - &build
     id: reboot-orchestrator
-    main: ./cmd/reboot-orchestrator
-    binary: reboot-orchestrator
+    main: ./cmd/rebootctl
+    binary: rebootctl
     env:
       - CGO_ENABLED=0
     goos: [linux]
@@ -49,7 +49,7 @@ nfpms:
     dependencies: [init-system-helpers]
     file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
     contents:
-      - src: /usr/bin/reboot-orchestrator
+      - src: /usr/bin/rebootctl
         dst: /usr/lib/systemd/system-generators/reboot-orchestrator-generator
         type: symlink
       - src: packaging/units/*

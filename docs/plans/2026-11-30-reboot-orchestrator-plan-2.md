@@ -213,7 +213,7 @@ Expected: PASS.
   - `type session struct { User, TTY, RemoteHost, Class, State string; Remote bool }`
   - `type sessionLister interface { Sessions(ctx context.Context) ([]session, error) }`. The real implementation in `logind.go` calls `org.freedesktop.login1.Manager.ListSessions`, then reads each session's `Name`, `TTY`, `Remote`, `RemoteHost`, `Class` and `State` properties.
   - `func check(ctx context.Context, root string, l sessionLister, wall func(msg string) error) (int, string)`
-  - `const wallMessage = "reboot-orchestrator: a reboot is pending and waits until you log out. To reboot anyway: touch /run/reboot-orchestrator/allow-logged-in-users"`
+  - `const wallMessage = "rebootctl: a reboot is pending and waits until you log out. To reboot anyway: touch /run/reboot-orchestrator/allow-logged-in-users"`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -262,8 +262,8 @@ Superseded: `dependencies` is the unversioned `[reboot-orchestrator]` (spec amen
 
 - [ ] **Step 1: Write the failing package tests** in `contrib_test.go`, run in the package container after all packages are installed:
   - `TestContribHooksInstalled`: `/usr/lib/reboot-orchestrator/hooks/{puppet,docker,prometheus-alerts,logged-in-users}.hook` exist, and the four helpers in `/usr/libexec/reboot-orchestrator/` are executable.
-  - `TestContribDryRunListsHooks`: with `/run/reboot-required` present, the output of `reboot-orchestrator run --dry-run --ignore-maintenance-window` contains `  puppet.hook — Puppet's last run is fresh and clean`, `  docker.hook — `, `  logged-in-users.hook — ` and `  skipped: prometheus-alerts.hook (ConditionPathExists=/etc/reboot-orchestrator/contrib/prometheus-alerts.env)`, and ends with `would not reboot: blocked: ` (the container has no Puppet).
-  - `TestVerifyWithContrib`: `reboot-orchestrator verify` prints `ok`.
+  - `TestContribDryRunListsHooks`: with `/run/reboot-required` present, the output of `rebootctl run --dry-run --ignore-maintenance-window` contains `  puppet.hook — Puppet's last run is fresh and clean`, `  docker.hook — `, `  logged-in-users.hook — ` and `  skipped: prometheus-alerts.hook (ConditionPathExists=/etc/reboot-orchestrator/contrib/prometheus-alerts.env)`, and ends with `would not reboot: blocked: ` (the container has no Puppet).
+  - `TestVerifyWithContrib`: `rebootctl verify` prints `ok`.
 
   Add the three to `package_tests` in `run.sh`.
 
@@ -408,7 +408,7 @@ Expected: PASS on all four. apt verifies `InRelease`; an unsigned repo would mak
 | `RebootOrchestratorPaused` | `reboot_orchestrator_paused == 1` | 24h | warning |
 | `RebootOrchestratorMetricsStale` | `time() - node_textfile_mtime_seconds{file=~".*reboot-orchestrator-status\\.prom"} > 7200` | 0 | warning |
 
-  Each alert's `summary` annotation names `{{ $labels.instance }}` and what to do. For `Paused` that's `reboot-orchestrator status` for the reason; for `HostDidNotReturnHealthy` it's `journalctl -u reboot-orchestrator-health-check`.
+  Each alert's `summary` annotation names `{{ $labels.instance }}` and what to do. For `Paused` that's `rebootctl status` for the reason; for `HostDidNotReturnHealthy` it's `journalctl -u reboot-orchestrator-health-check`.
 
 - [ ] **Step 1: Write the rule tests**: for each alert one series set that fires and one that doesn't. That includes `HostDidNotReturnHealthy` for a host whose health-check file has never been written, and `UnsuccessfulRuns` at exactly 2 and 3.
 
@@ -492,14 +492,14 @@ Expected: PASS on all four. apt verifies `InRelease`; an unsigned repo would mak
     2. waits for SSH and cloud-init, installs the `.deb` with `apt-get install ./…`.
     3. writes `/etc/reboot-orchestrator/hooks/marker.hook`, a drain hook whose `ExecStart`/`ExecRestore` append `drain` and `restore` to `/var/lib/e2e-markers`.
     4. writes a config drop-in with `[FleetLock] URL=http://10.0.2.2:<port>`, `[Metrics] TextfileDirectory=/var/lib/e2e-textfile` and `PreRebootDelaySec=1s`.
-    5. enables the timer, creates `/run/reboot-required`, records `boot_id`, and runs `reboot-orchestrator run --ignore-maintenance-window`.
+    5. enables the timer, creates `/run/reboot-required`, records `boot_id`, and runs `rebootctl run --ignore-maintenance-window`.
 
 - [ ] **Step 1: Write `TestRebootLifecycle`'s assertions.** After SSH is back:
   - `/proc/sys/kernel/random/boot_id` has changed;
   - `/var/lib/e2e-markers` is exactly `drain\nrestore\n`;
   - polling for up to 10 min, `/var/lib/e2e-textfile/reboot-orchestrator-health-check.prom` contains `reboot_orchestrator_health_check_success 1`;
   - the fake server saw `/v1/pre-reboot` before the reboot and `/v1/steady-state` after it;
-  - `reboot-orchestrator status` reports no pending restore and no fleet lock held.
+  - `rebootctl status` reports no pending restore and no fleet lock held.
 
 - [ ] **Step 2: Add the CI job `e2e`.** It runs on `ubuntu-latest` with `matrix.distro` over the four distros, PRs and `main`, and `timeout-minutes: 30`. Steps:
   - the KVM udev rule (`KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"`, then `udevadm control --reload-rules && udevadm trigger --name-match=kvm`);

@@ -38,7 +38,7 @@
 
 ```
 go.mod, go.sum
-cmd/reboot-orchestrator/main.go        argv[0] dispatch, subcommand wiring
+cmd/rebootctl/main.go        argv[0] dispatch, subcommand wiring
 internal/paths/paths.go                Root-prefixed locations of every file/dir
 internal/clock/clock.go                Clock interface, real + fake
 internal/unitfile/                     unit-file syntax, search path, drop-ins, masking
@@ -385,7 +385,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 ### Task 11: CLI
 
 **Files:**
-- Create: `cmd/reboot-orchestrator/main.go`, `cmd/reboot-orchestrator/commands.go`, `cmd/reboot-orchestrator/main_test.go`
+- Create: `cmd/rebootctl/main.go`, `cmd/rebootctl/commands.go`, `cmd/rebootctl/main_test.go`
 
 **Interfaces:**
 - Consumes: everything above; `sysd/dbus.New(ctx, log) (sysd.Systemd, error)` from Task 12 (until then the test injects the fake through `var newSystemd = …`).
@@ -435,7 +435,7 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
   - `TestTargetWantsAndOneshot` — enable a oneshot `WantedBy=reboot-orchestrator-precondition.target` ⇒ `TargetWants` lists it, `Unit().Type=="oneshot"`.
   - `TestInhibitorDetected` — `systemd-inhibit --what=shutdown --mode=block sleep 30 &` ⇒ `Inhibitors` returns a blocking one.
   - `TestNodeIDMatchesSystemd` — `fleetlock.NodeID(/etc/machine-id)` equals `systemd-id128 machine-id --app-specific=a3f1c27e5b8d4e09b6c1d2e3f4a5b6c7` with dashes removed.
-  - `TestDryRunEndToEnd` — installed binary, one precondition hook, `reboot-orchestrator run --dry-run --ignore-maintenance-window` prints the hook and `would reboot`.
+  - `TestDryRunEndToEnd` — installed binary, one precondition hook, `rebootctl run --dry-run --ignore-maintenance-window` prints the hook and `would reboot`.
 - [ ] **Step 2: Run** `test/integration/run.sh debian12` — Expected: FAIL (no implementation).
 - [ ] **Step 3: Implement** `dbus.go`, the Dockerfiles and `run.sh` (build static binary, build image, run container, exec `go test` binary compiled with `-tags integration` inside).
 - [ ] **Step 4: Run** `test/integration/run.sh` for all four images — Expected: PASS. Push and confirm the CI matrix is green with `gh run watch`.
@@ -450,21 +450,21 @@ CI runs on push and PR: `go vet ./...`, `go test ./...`, `CGO_ENABLED=0 go build
 
 **Interfaces:**
 - Unit contents (beyond `Description=`):
-  - `reboot-orchestrator.service`: `[Unit] After=network-online.target`, `Wants=network-online.target`; `[Service] Type=oneshot`, `ExecStart=/usr/bin/reboot-orchestrator run`. No `[Install]`.
+  - `reboot-orchestrator.service`: `[Unit] After=network-online.target`, `Wants=network-online.target`; `[Service] Type=oneshot`, `ExecStart=/usr/bin/rebootctl run`. No `[Install]`.
   - Every service: `StateDirectory=reboot-orchestrator`; run, restore and health check also `RuntimeDirectory=reboot-orchestrator`, `RuntimeDirectoryPreserve=yes` (the directory holds operator hooks and drop-ins too).
   - `reboot-orchestrator.timer`: `[Timer]` with no `OnCalendar` (the generator's drop-in supplies it); `[Install] WantedBy=timers.target`.
-  - `reboot-orchestrator-restore.service`: `After=network-online.target`, `Wants=network-online.target`; `Type=exec` (a long restore must not hold up boot), `ExecStart=/usr/bin/reboot-orchestrator restore`, `Restart=on-failure`, `RestartSec=5min`; `[Install] WantedBy=multi-user.target`.
-  - `reboot-orchestrator-health-check.service`: `After=multi-user.target reboot-orchestrator-restore.service time-sync.target`; `Type=exec`, `RemainAfterExit=yes`, `ExecStart=/usr/bin/reboot-orchestrator health-check`, `Restart=on-failure`, `RestartSec=5min`; `[Install] WantedBy=multi-user.target`. With `Type=exec` it may start while restores run; it retries while a drain record remains.
+  - `reboot-orchestrator-restore.service`: `After=network-online.target`, `Wants=network-online.target`; `Type=exec` (a long restore must not hold up boot), `ExecStart=/usr/bin/rebootctl restore`, `Restart=on-failure`, `RestartSec=5min`; `[Install] WantedBy=multi-user.target`.
+  - `reboot-orchestrator-health-check.service`: `After=multi-user.target reboot-orchestrator-restore.service time-sync.target`; `Type=exec`, `RemainAfterExit=yes`, `ExecStart=/usr/bin/rebootctl health-check`, `Restart=on-failure`, `RestartSec=5min`; `[Install] WantedBy=multi-user.target`. With `Type=exec` it may start while restores run; it retries while a drain record remains.
   - `reboot-orchestrator-metrics.service`/`.timer`: `OnCalendar=hourly`, `RandomizedDelaySec=5min`; `[Install] WantedBy=timers.target`.
   - Targets: `RefuseManualStart=yes`, `RefuseManualStop=yes`, no `[Install]`.
 - `packaging/reboot-orchestrator.conf`: every key of §7.2 commented out with its default and the comment text from the spec.
-- Package (nfpm via goreleaser, `deb` for amd64 and arm64): binary to `/usr/bin/reboot-orchestrator`; symlink `/usr/lib/systemd/system-generators/reboot-orchestrator-generator` → `/usr/bin/reboot-orchestrator`; units to `/usr/lib/systemd/system/`; config as conffile at `/etc/reboot-orchestrator/reboot-orchestrator.conf`; empty dirs `/usr/lib/reboot-orchestrator/hooks`, `/etc/reboot-orchestrator/hooks`. `postinst`: `systemctl daemon-reload`; `systemctl enable --now reboot-orchestrator-metrics.timer`; `systemctl enable reboot-orchestrator-restore.service reboot-orchestrator-health-check.service`. Never touches `reboot-orchestrator.timer`. `prerm` on remove: disable and stop all units. `postrm`: `daemon-reload`.
+- Package (nfpm via goreleaser, `deb` for amd64 and arm64): binary to `/usr/bin/rebootctl`; symlink `/usr/lib/systemd/system-generators/reboot-orchestrator-generator` → `/usr/bin/rebootctl`; units to `/usr/lib/systemd/system/`; config as conffile at `/etc/reboot-orchestrator/reboot-orchestrator.conf`; empty dirs `/usr/lib/reboot-orchestrator/hooks`, `/etc/reboot-orchestrator/hooks`. `postinst`: `systemctl daemon-reload`; `systemctl enable --now reboot-orchestrator-metrics.timer`; `systemctl enable reboot-orchestrator-restore.service reboot-orchestrator-health-check.service`. Never touches `reboot-orchestrator.timer`. `prerm` on remove: disable and stop all units. `postrm`: `daemon-reload`.
 
 - [ ] **Step 1: Write the failing test** — `test/integration/package_test.go` (`integration` tag), run in each container after `apt install ./dist/*.deb`:
   - `TestInstallLeavesTimerDisabled` — `systemctl is-enabled reboot-orchestrator.timer` ⇒ `disabled`; metrics timer `enabled`, restore and health-check `enabled`.
   - `TestGeneratorDropinPresent` — `systemctl cat reboot-orchestrator.timer` contains `OnCalendar=*-*-* 01:00:00 UTC`.
   - `TestTimerEnableShowsNextElapse` — after `systemctl enable --now reboot-orchestrator.timer`, `systemctl list-timers reboot-orchestrator.timer` shows a next elapse inside 01:00–04:00 UTC.
-  - `TestVerifyCleanInstall` — `reboot-orchestrator verify` prints `ok`.
+  - `TestVerifyCleanInstall` — `rebootctl verify` prints `ok`.
   - `TestRemoveCleansUp` — `apt remove` leaves no enabled unit.
 - [ ] **Step 2: Run** `test/integration/run.sh` — Expected: FAIL (no package).
 - [ ] **Step 3: Implement** the files and `.goreleaser.yaml` (`builds` with `CGO_ENABLED=0`, `nfpms` as above); extend `run.sh` to build with `goreleaser release --snapshot --clean` and install the matching `.deb`.

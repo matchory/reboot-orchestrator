@@ -46,9 +46,9 @@ A file hides a file of the same name in lower directories. Names match
 - A symlink to `/dev/null`, or an empty file, of the same name in a higher
   directory masks the hook: `ln -s /dev/null /etc/reboot-orchestrator/hooks/x.hook`.
 
-`reboot-orchestrator cat x.hook` shows the merged hook with its drop-ins,
-`reboot-orchestrator verify` checks every hook, and
-`reboot-orchestrator run --dry-run` lists the hooks per phase in the order
+`rebootctl cat x.hook` shows the merged hook with its drop-ins,
+`rebootctl verify` checks every hook, and
+`rebootctl run --dry-run` lists the hooks per phase in the order
 they would run.
 
 ### Keys
@@ -125,14 +125,14 @@ secrets out of it.
 **Preconditions** must not change anything: `run --dry-run` runs them, with
 `REBOOT_ORCHESTRATOR_DRY_RUN=1` set so a hook can skip side effects such as
 notifications.
-`reboot-orchestrator defer-while-active <glob>…` is a ready-made one that
+`rebootctl defer-while-active <glob>…` is a ready-made one that
 exits 75 while a matching unit is active or activating:
 
 ```ini
 [Hook]
 Description=No backup is running
 Phase=precondition
-ExecStart=/usr/bin/reboot-orchestrator defer-while-active 'backup-*.service'
+ExecStart=/usr/bin/rebootctl defer-while-active 'backup-*.service'
 ```
 
 **Drains and their restore.** Once a drain starts, it is recorded in

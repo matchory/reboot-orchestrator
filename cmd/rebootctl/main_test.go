@@ -70,7 +70,7 @@ func (e *tenv) store() *state.Store {
 func (e *tenv) do(args ...string) int {
 	e.stdout.Reset()
 	e.stderr.Reset()
-	return dispatch(context.Background(), e.env, append([]string{"reboot-orchestrator"}, args...))
+	return dispatch(context.Background(), e.env, append([]string{"rebootctl"}, args...))
 }
 
 func TestDispatchGenerator(t *testing.T) {
@@ -668,5 +668,13 @@ func TestForgetDrainRefusesDuringRun(t *testing.T) {
 	}
 	if ds, _ := e.store().Drains(); len(ds) != 1 {
 		t.Errorf("drains %v", ds)
+	}
+}
+
+func TestUsageNamesRebootctl(t *testing.T) {
+	e := newTenv(t)
+	e.do()
+	if !strings.HasPrefix(e.stderr.String(), "usage: rebootctl ") {
+		t.Fatalf("usage: %q", e.stderr.String())
 	}
 }

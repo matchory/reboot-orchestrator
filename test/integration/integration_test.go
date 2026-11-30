@@ -1,7 +1,7 @@
 //go:build integration
 
 // Package integration runs inside a container with systemd as PID 1, as root,
-// with the binary installed at /usr/bin/reboot-orchestrator (see run.sh).
+// with the binary installed at /usr/bin/rebootctl (see run.sh).
 package integration
 
 import (
@@ -88,7 +88,7 @@ func noProcess(t *testing.T, pattern string) {
 func dryRun(t *testing.T) string {
 	t.Helper()
 	writeFile(t, "/run/reboot-required", "")
-	out, err := exec.Command("/usr/bin/reboot-orchestrator", "run", "--dry-run", "--ignore-maintenance-window").CombinedOutput()
+	out, err := exec.Command("/usr/bin/rebootctl", "run", "--dry-run", "--ignore-maintenance-window").CombinedOutput()
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, out)
 	}

@@ -31,7 +31,7 @@ tests:
               instance: a
               job: j
             exp_annotations:
-              summary: "a has needed a reboot for over 7 days and none has happened; check `reboot-orchestrator status`"
+              summary: "a has needed a reboot for over 7 days and none has happened; check `rebootctl status`"
 
   - name: unsuccessful runs
     interval: 1m
@@ -127,7 +127,7 @@ tests:
               instance: paused
               job: j
             exp_annotations:
-              summary: "paused has been paused for over 24h; run `reboot-orchestrator status` for the reason"
+              summary: "paused has been paused for over 24h; run `rebootctl status` for the reason"
 
   - name: metrics stale
     interval: 1m
@@ -149,4 +149,4 @@ tests:
               job: j
               file: /var/lib/node_exporter/reboot-orchestrator-status.prom
             exp_annotations:
-              summary: "stale: reboot-orchestrator metrics were last written over 2h ago; run `journalctl -u reboot-orchestrator-metrics`, and `reboot-orchestrator verify` since an invalid config is the usual cause"
+              summary: "stale: reboot-orchestrator metrics were last written over 2h ago; run `journalctl -u reboot-orchestrator-metrics`, and `rebootctl verify` since an invalid config is the usual cause"

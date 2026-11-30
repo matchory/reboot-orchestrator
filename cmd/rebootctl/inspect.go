@@ -187,7 +187,7 @@ func cmdCat(ctx context.Context, env *cliEnv, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 || strings.Contains(fs.Arg(0), "/") {
-		fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator cat <hook>")
+		fmt.Fprintln(env.Stderr, "usage: rebootctl cat <hook>")
 		return 2
 	}
 	f, err := unitfile.Load(fs.Arg(0), env.Paths.HookDirs(), env.Paths.FS())
@@ -252,7 +252,7 @@ func cmdMetrics(ctx context.Context, env *cliEnv, args []string) int {
 		// The reboot_required gauges are left out rather than guessed, but
 		// enabled and paused still say something true.
 		if werr := write(); werr != nil {
-			fmt.Fprintf(env.Stderr, "reboot-orchestrator: writing metrics: %v\n", werr)
+			fmt.Fprintf(env.Stderr, "rebootctl: writing metrics: %v\n", werr)
 		}
 		return env.fail("reboot sentinel: %v", err)
 	}

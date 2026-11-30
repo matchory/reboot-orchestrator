@@ -69,8 +69,8 @@ Set the maintenance window and anything else in
 [configuration](docs/configuration.md)), check it, and enable the timer:
 
 ```sh
-sudo reboot-orchestrator verify
-sudo reboot-orchestrator run --dry-run
+sudo rebootctl verify
+sudo rebootctl run --dry-run
 sudo systemctl enable --now reboot-orchestrator.timer
 ```
 
@@ -83,9 +83,9 @@ reboots itself and still gets metrics, restores and health checks.
 To hold an enabled host for a while, with a reason others can read:
 
 ```sh
-sudo reboot-orchestrator pause --reason "database migration until Friday"
-sudo reboot-orchestrator status
-sudo reboot-orchestrator unpause
+sudo rebootctl pause --reason "database migration until Friday"
+sudo rebootctl status
+sudo rebootctl unpause
 ```
 
 A pause is a state file outside configuration management's reach and lasts

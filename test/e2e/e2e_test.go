@@ -142,14 +142,14 @@ URL=http://10.0.2.2:%d
 [Metrics]
 TextfileDirectory=/var/lib/e2e-textfile
 `, port))
-	g.must(t, "sudo install -d /var/lib/e2e-textfile && sudo reboot-orchestrator verify")
+	g.must(t, "sudo install -d /var/lib/e2e-textfile && sudo rebootctl verify")
 	// A timer run overlapping the one below ends blocked on the run lock.
 	g.must(t, "sudo systemctl daemon-reload && sudo systemctl enable --now reboot-orchestrator.timer")
 	g.must(t, "sudo touch /run/reboot-required")
 	bootID := g.must(t, "cat /proc/sys/kernel/random/boot_id")
 
 	// The SSH session dies with the reboot, so the exit status says nothing.
-	runOut, _ := g.run("sudo reboot-orchestrator run --ignore-maintenance-window", nil)
+	runOut, _ := g.run("sudo rebootctl run --ignore-maintenance-window", nil)
 	t.Logf("run:\n%s", runOut)
 	// Taken before the guest is back: a fast health check's steady-state
 	// must not count as before the reboot.
@@ -161,7 +161,7 @@ TextfileDirectory=/var/lib/e2e-textfile
 		newID = out
 		return err == nil && out != bootID
 	}) {
-		status, _ := g.run("sudo reboot-orchestrator status; sudo journalctl -b -u 'reboot-orchestrator*' --no-pager | tail -n 100", nil)
+		status, _ := g.run("sudo rebootctl status; sudo journalctl -b -u 'reboot-orchestrator*' --no-pager | tail -n 100", nil)
 		t.Fatalf("guest did not reboot (boot_id %q)\n%s", strings.TrimSpace(newID), status)
 	}
 
@@ -171,7 +171,7 @@ TextfileDirectory=/var/lib/e2e-textfile
 		return err == nil && strings.Contains(out, "reboot_orchestrator_health_check_success 1\n") &&
 			slices.Contains(lock.requests()[len(beforeReboot):], "/v1/steady-state")
 	}) {
-		out, _ := g.run("cat "+healthFile+"; sudo reboot-orchestrator status; systemctl --failed --no-pager; sudo journalctl -b -u 'reboot-orchestrator*' --no-pager | tail -n 100", nil)
+		out, _ := g.run("cat "+healthFile+"; sudo rebootctl status; systemctl --failed --no-pager; sudo journalctl -b -u 'reboot-orchestrator*' --no-pager | tail -n 100", nil)
 		t.Fatalf("no successful health check and steady-state after the reboot; FleetLock requests %v\n%s", lock.requests(), out)
 	}
 
@@ -185,7 +185,7 @@ TextfileDirectory=/var/lib/e2e-textfile
 	wants := []string{"pending restores: none\n", "fleet lock: not held\n"}
 	var status string
 	if !poll(30*time.Second, func() bool {
-		status, _ = g.run("sudo reboot-orchestrator status", nil)
+		status, _ = g.run("sudo rebootctl status", nil)
 		return !slices.ContainsFunc(wants, func(w string) bool { return !strings.Contains(status, w) })
 	}) {
 		t.Errorf("status lacks %q:\n%s", wants, status)

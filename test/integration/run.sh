@@ -27,7 +27,7 @@ GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --sn
 debs=$(ls dist/*_"$arch".deb)
 
 export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"
-go build -o "$out/reboot-orchestrator" ./cmd/reboot-orchestrator
+go build -o "$out/rebootctl" ./cmd/rebootctl
 go build -o "$out/logged-in-users" ./contrib/logged-in-users
 go test -c -tags integration -o "$out/integration.test" ./test/integration
 
@@ -56,7 +56,7 @@ for d in $distros; do
 	echo "=== $d"
 	docker build -q -t "reboot-orchestrator-it:$d" -f "test/integration/Dockerfile.$d" test/integration >/dev/null
 	boot "$d"
-	docker cp "$out/reboot-orchestrator" "$ct:/usr/bin/reboot-orchestrator"
+	docker cp "$out/rebootctl" "$ct:/usr/bin/rebootctl"
 	docker exec "$ct" mkdir -p /usr/libexec/reboot-orchestrator
 	docker cp "$out/logged-in-users" "$ct:/usr/libexec/reboot-orchestrator/logged-in-users"
 	docker cp "$out/integration.test" "$ct:/integration.test"

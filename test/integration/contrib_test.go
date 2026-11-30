@@ -37,7 +37,7 @@ func TestContribDryRunListsHooks(t *testing.T) {
 	sh(t, "touch /run/reboot-required")
 	t.Cleanup(func() { os.Remove("/run/reboot-required") })
 	// Exit status is not zero: the puppet hook blocks, the container has no Puppet.
-	out := shOut("reboot-orchestrator run --dry-run --ignore-maintenance-window")
+	out := shOut("rebootctl run --dry-run --ignore-maintenance-window")
 	for _, want := range []string{
 		"  puppet.hook — Puppet's last run is fresh and clean",
 		"  docker.hook — ",
@@ -55,7 +55,7 @@ func TestContribDryRunListsHooks(t *testing.T) {
 }
 
 func TestVerifyWithContrib(t *testing.T) {
-	if got := strings.TrimSpace(sh(t, "reboot-orchestrator verify")); got != "ok" {
+	if got := strings.TrimSpace(sh(t, "rebootctl verify")); got != "ok" {
 		t.Fatalf("verify printed %q", got)
 	}
 }

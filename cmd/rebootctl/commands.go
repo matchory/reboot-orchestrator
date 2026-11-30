@@ -21,7 +21,7 @@ func (e *cliEnv) store() *state.Store {
 }
 
 func (e *cliEnv) fail(format string, a ...any) int {
-	fmt.Fprintf(e.Stderr, "reboot-orchestrator: "+format+"\n", a...)
+	fmt.Fprintf(e.Stderr, "rebootctl: "+format+"\n", a...)
 	return 1
 }
 
@@ -138,7 +138,7 @@ func cmdPause(ctx context.Context, env *cliEnv, args []string) int {
 		return code
 	}
 	if strings.TrimSpace(reason) == "" || fs.NArg() > 0 {
-		fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator pause --reason <text>")
+		fmt.Fprintln(env.Stderr, "usage: rebootctl pause --reason <text>")
 		return 2
 	}
 	if err := env.store().Pause(reason, env.Clock.Now().Unix()); err != nil {
@@ -166,7 +166,7 @@ func cmdReleaseLock(ctx context.Context, env *cliEnv, args []string) int {
 		return code
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator release-lock [--forget]")
+		fmt.Fprintln(env.Stderr, "usage: rebootctl release-lock [--forget]")
 		return 2
 	}
 	// The run lock keeps this from changing what a run relies on.
@@ -180,7 +180,7 @@ func cmdReleaseLock(ctx context.Context, env *cliEnv, args []string) int {
 		if err := st.ClearLockHeld(); err != nil {
 			return env.fail("clearing the lock record: %v", err)
 		}
-		fmt.Fprintln(env.Stderr, "reboot-orchestrator: lock record cleared; a server-side lock, if any, stays held")
+		fmt.Fprintln(env.Stderr, "rebootctl: lock record cleared; a server-side lock, if any, stays held")
 		return 0
 	}
 	cfg, err := config.Load(env.Paths)
@@ -215,7 +215,7 @@ func cmdForgetDrain(ctx context.Context, env *cliEnv, args []string) int {
 		return code
 	}
 	if fs.NArg() > 1 || all == (fs.NArg() == 1) {
-		fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator forget-drain <hook> | --all")
+		fmt.Fprintln(env.Stderr, "usage: rebootctl forget-drain <hook> | --all")
 		return 2
 	}
 	// The run lock keeps this from changing what a run relies on.
@@ -242,7 +242,7 @@ func cmdForgetDrain(ctx context.Context, env *cliEnv, args []string) int {
 		if err := st.RemoveDrain(name); err != nil {
 			return env.fail("removing the drain record of %s: %v", name, err)
 		}
-		fmt.Fprintf(env.Stderr, "reboot-orchestrator: forgot the drain record of %s without running its restore; what it drained stays drained\n", name)
+		fmt.Fprintf(env.Stderr, "rebootctl: forgot the drain record of %s without running its restore; what it drained stays drained\n", name)
 	}
 	return 0
 }
@@ -253,7 +253,7 @@ func cmdDeferWhileActive(ctx context.Context, env *cliEnv, args []string) int {
 		return code
 	}
 	if fs.NArg() == 0 {
-		fmt.Fprintln(env.Stderr, "usage: reboot-orchestrator defer-while-active <glob>...")
+		fmt.Fprintln(env.Stderr, "usage: rebootctl defer-while-active <glob>...")
 		return 2
 	}
 	sys, err := env.systemd(ctx)
@@ -271,7 +271,7 @@ func cmdDeferWhileActive(ctx context.Context, env *cliEnv, args []string) int {
 	fmt.Fprintln(env.Stderr, msg)
 	if f := env.Getenv("REBOOT_ORCHESTRATOR_REASON_FILE"); f != "" {
 		if err := hookexec.WriteReason(env.Paths.Abs(f), msg); err != nil {
-			fmt.Fprintf(env.Stderr, "reboot-orchestrator: writing the reason file: %v\n", err)
+			fmt.Fprintf(env.Stderr, "rebootctl: writing the reason file: %v\n", err)
 		}
 	}
 	return hookexec.ExitTemporary

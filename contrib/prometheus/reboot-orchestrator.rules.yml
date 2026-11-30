@@ -7,7 +7,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.instance }} has needed a reboot for over 7 days and none has happened; check `reboot-orchestrator status`"
+          summary: "{{ $labels.instance }} has needed a reboot for over 7 days and none has happened; check `rebootctl status`"
 
       - alert: RebootOrchestratorUnsuccessfulRuns
         expr: reboot_orchestrator_consecutive_unsuccessful_runs >= 3
@@ -37,7 +37,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.instance }} has been paused for over 24h; run `reboot-orchestrator status` for the reason"
+          summary: "{{ $labels.instance }} has been paused for over 24h; run `rebootctl status` for the reason"
 
       - alert: RebootOrchestratorMetricsStale
         expr: time() - node_textfile_mtime_seconds{file=~".*reboot-orchestrator-status\\.prom"} > 7200
@@ -45,4 +45,4 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.instance }}: reboot-orchestrator metrics were last written over 2h ago; run `journalctl -u reboot-orchestrator-metrics`, and `reboot-orchestrator verify` since an invalid config is the usual cause"
+          summary: "{{ $labels.instance }}: reboot-orchestrator metrics were last written over 2h ago; run `journalctl -u reboot-orchestrator-metrics`, and `rebootctl verify` since an invalid config is the usual cause"
