@@ -75,4 +75,14 @@ export const sidebarGroups: NavGroup[] = [
       { slug: "reference/packages/elasticsearch", title: "elasticsearch" },
     ],
   },
+  {
+    label: "Explanation",
+    items: [
+      { slug: "explanation/how-a-run-works", title: "How a run works" },
+      { slug: "explanation/drains-and-restores", title: "Drains and restores" },
+      { slug: "explanation/fleet-lock", title: "The fleet lock" },
+      { slug: "explanation/compared-with", title: "Compared with other tools" },
+      { slug: "explanation/security-model", title: "Security model" },
+    ],
+  },
 ];
