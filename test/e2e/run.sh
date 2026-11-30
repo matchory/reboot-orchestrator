@@ -20,7 +20,12 @@ case ${#sum} in
 	exit 2
 	;;
 esac
-deb=$(ls dist/reboot-orchestrator_*_amd64.deb)
+set -- dist/reboot-orchestrator_*_amd64.deb
+[ $# -eq 1 ] && [ -f "$1" ] || {
+	echo "want exactly one core amd64 .deb in dist/, found: $*" >&2
+	exit 2
+}
+deb=$1
 
 cache=test/e2e/cache
 img=$cache/${url##*/}
