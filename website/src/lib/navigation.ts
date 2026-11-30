@@ -35,6 +35,20 @@ export const sidebarGroups: NavGroup[] = [
     items: [{ slug: "getting-started", title: "Getting started" }],
   },
   {
+    label: "Guides",
+    items: [
+      { slug: "guides/install-and-upgrade", title: "Install and upgrade" },
+      { slug: "guides/choose-maintenance-windows", title: "Choose maintenance windows" },
+      { slug: "guides/write-a-hook", title: "Write a hook" },
+      { slug: "guides/coordinate-a-fleet", title: "Coordinate a fleet" },
+      { slug: "guides/monitor", title: "Monitor" },
+      { slug: "guides/pause-and-recover", title: "Pause and recover" },
+      { slug: "guides/replace-unattended-upgrades-reboot", title: "Replace unattended-upgrades' reboot" },
+      { slug: "guides/move-from-kured", title: "Move from kured or a script" },
+      { slug: "guides/troubleshoot", title: "Troubleshoot" },
+    ],
+  },
+  {
     label: "Reference",
     items: [
       { slug: "reference/configuration", title: "Configuration" },
