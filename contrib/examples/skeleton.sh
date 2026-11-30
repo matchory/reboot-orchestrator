@@ -63,10 +63,9 @@ restore)
 			sleep "${SKELETON_POLL:-5}"
 		done
 	fi
-	if [ -e "$marker" ]; then
-		rm -f "$marker"
-		exit 0
-	fi
+	# The marker stays: a restore may run twice, and the next drain clears it
+	# once the operator has undrained the service.
+	[ ! -e "$marker" ] || exit 0
 	service_undrain || finish 1 "undrain failed with exit code $?"
 	;;
 *)

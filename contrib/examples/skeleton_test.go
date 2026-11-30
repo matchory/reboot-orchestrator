@@ -142,9 +142,18 @@ func TestSkeletonAlreadyDrainedLeftDrained(t *testing.T) {
 		if !s.has("drained") || strings.Contains(s.calls(), "undrain") {
 			t.Errorf("%s: undrained an operator's drain: calls %s", sk.script, s.calls())
 		}
-		// The marker is gone, so the next cycle restores normally.
+		// A restore may run twice: the second leaves the operator's drain too.
+		if r := runSkeleton(t, sk, s, state, "restore", "REBOOT_ORCHESTRATOR_RESTORE=after-boot"); r.code != 0 || !s.has("drained") {
+			t.Errorf("%s: second restore %+v undid an operator's drain", sk.script, r)
+		}
+		// Once the operator undrained it, the next drain is this hook's own,
+		// and so is its restore.
+		os.Remove(filepath.Join(s.dir, "drained"))
+		if r := runSkeleton(t, sk, s, state, "drain"); r.code != 0 || !s.has("drained") {
+			t.Fatalf("%s: next drain %+v", sk.script, r)
+		}
 		if r := runSkeleton(t, sk, s, state, "restore", "REBOOT_ORCHESTRATOR_RESTORE=after-boot"); r.code != 0 || s.has("drained") {
-			t.Errorf("%s: second restore %+v, drained %v", sk.script, r, s.has("drained"))
+			t.Errorf("%s: next restore %+v, drained %v", sk.script, r, s.has("drained"))
 		}
 	}
 }

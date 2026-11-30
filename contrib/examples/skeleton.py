@@ -83,8 +83,9 @@ def restore(marker):
             if time.monotonic() >= deadline:
                 finish(1, f"service not up after {timeout:g}s")
             time.sleep(poll)
+    # The marker stays: a restore may run twice, and the next drain clears it
+    # once the operator has undrained the service.
     if marker.exists():
-        marker.unlink()
         return
     rc = service_undrain()
     if rc != 0:
