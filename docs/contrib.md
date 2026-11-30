@@ -24,6 +24,7 @@ defaults below apply. A value that does not parse makes the hook fail (exit
 | `reboot-orchestrator-storage` | `storage.hook`, precondition | none |
 | `reboot-orchestrator-alertmanager-silence` | `alertmanager-silence.hook`, drain | `alertmanager-silence.env`, required |
 | `reboot-orchestrator-rabbitmq` | `rabbitmq.hook`, precondition; `rabbitmq-drain.hook`, drain | `rabbitmq.env` |
+| `reboot-orchestrator-elasticsearch` | `elasticsearch.hook`, drain | `elasticsearch.env`, required |
 
 ## reboot-orchestrator-puppet
 
@@ -239,6 +240,41 @@ root and find the Erlang cookie the way they do for root on the host.
 |---|---|---|
 | `RABBITMQ_START_TIMEOUT` | `5m` | How long the restore waits for the node to run, a systemd time span. |
 
+## reboot-orchestrator-elasticsearch
+
+Drains one Elasticsearch node. The hook runs only once
+`/etc/reboot-orchestrator/contrib/elasticsearch.env` exists.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ES_URL` | required | This node's URL, `http` or `https`. `user:password@` in it is sent as basic auth. |
+| `REQUIRE_REPLICAS` | `1` | `1`: defer while an index has no replica. `0`: skip that check. |
+| `ES_NODE_NAME` | the host name | This node's name in the cluster. |
+| `ES_POLL_INTERVAL` | `5s` | Between checks that the node has rejoined, a systemd time span (a bare number is seconds). |
+| `ES_REJOIN_TIMEOUT` | `300s` | How long the restore waits for the node to rejoin. |
+
+Messages name the server only as scheme://host/path. Give the settings file
+mode 0600 when it holds credentials.
+
+Drain defers (75) unless the cluster is green with no shards moving and,
+unless `REQUIRE_REPLICAS=0`, every index (open or closed) has a replica. It
+then sets `cluster.routing.allocation.enable` to `primaries` and flushes.
+Restore waits for the node to rejoin, resets allocation and waits for the
+cluster to reach yellow.
+
+The hook keeps one marker, `allocation-set-by-drain` in its state directory,
+meaning "this hook restricted allocation":
+
+- If allocation is already restricted when the drain starts and there is no
+  marker, the restriction is an operator's: the drain leaves it alone, and so
+  does the restore.
+- Restore resets allocation only when the marker exists, then removes it.
+  An operator's change to allocation made while the marker exists is reset
+  too.
+
+Give the cluster's nodes one fleet lock group with one slot, so a second node
+cannot drain while the first still recovers.
+
 ## Alert rules
 
 [`contrib/prometheus/reboot-orchestrator.rules.yml`](../contrib/prometheus/reboot-orchestrator.rules.yml)
@@ -300,38 +336,3 @@ Drain is `POST /acquire`: 200 is drained; 409 (no free slot) and 503 (manager
 quorum would break) exit 75; anything else exits 1. Restore is
 `POST /release`, which acts only if this node holds a slot, so a node drained
 by hand stays drained.
-
-### elasticsearch
-
-Drains one Elasticsearch node. Needs curl and jq.
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `ES_URL` | required | This node's URL. May hold `user:password@`. |
-| `REQUIRE_REPLICAS` | `1` | `1`: defer while an index has no replica. `0`: skip that check. |
-| `ES_NODE_NAME` | the host name | This node's name in the cluster. |
-| `ES_POLL_INTERVAL` | `5` | Seconds between checks that the node has rejoined. |
-| `ES_REJOIN_TIMEOUT` | `300` | Seconds to wait for the node to rejoin. |
-
-The URL, credentials included, reaches curl on its standard input, never on
-its command line, and messages name only scheme://host. Give the settings
-file mode 0600 when it holds credentials.
-
-Drain defers (75) unless the cluster is green with no shards moving and,
-unless `REQUIRE_REPLICAS=0`, every index has a replica. It then sets
-`cluster.routing.allocation.enable` to `primaries` and flushes. Restore waits
-for the node to rejoin, resets allocation and waits for the cluster to reach
-yellow.
-
-The hook keeps one marker, `allocation-set-by-drain` in its state directory,
-meaning "this hook restricted allocation":
-
-- If allocation is already restricted when the drain starts and there is no
-  marker, the restriction is an operator's: the drain leaves it alone, and so
-  does the restore.
-- Restore resets allocation only when the marker exists, then removes it.
-  An operator's change to allocation made while the marker exists is reset
-  too.
-
-Give the cluster's nodes one fleet lock group with one slot, so a second node
-cannot drain while the first still recovers.

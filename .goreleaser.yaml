@@ -45,6 +45,10 @@ builds:
     id: rabbitmq
     main: ./contrib/rabbitmq
     binary: rabbitmq
+  - <<: *build
+    id: elasticsearch
+    main: ./contrib/elasticsearch
+    binary: elasticsearch
 
 archives:
   - formats: [tar.gz]
@@ -218,6 +222,21 @@ nfpms:
           mode: 0644
       - src: LICENSE
         dst: /usr/share/doc/reboot-orchestrator-rabbitmq/copyright
+        file_info:
+          mode: 0644
+
+  - <<: *contrib
+    id: elasticsearch
+    ids: [elasticsearch]
+    package_name: reboot-orchestrator-elasticsearch
+    description: "Reboot drain: one Elasticsearch node, with shard allocation kept to primaries"
+    contents:
+      - src: contrib/elasticsearch/elasticsearch.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/elasticsearch.hook
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/doc/reboot-orchestrator-elasticsearch/copyright
         file_info:
           mode: 0644
 
