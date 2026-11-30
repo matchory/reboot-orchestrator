@@ -33,6 +33,10 @@ builds:
     id: package-manager
     main: ./contrib/package-manager
     binary: package-manager
+  - <<: *build
+    id: storage
+    main: ./contrib/storage
+    binary: storage
 
 archives:
   - formats: [tar.gz]
@@ -157,6 +161,21 @@ nfpms:
           mode: 0644
       - src: LICENSE
         dst: /usr/share/doc/reboot-orchestrator-package-manager/copyright
+        file_info:
+          mode: 0644
+
+  - <<: *contrib
+    id: storage
+    ids: [storage]
+    package_name: reboot-orchestrator-storage
+    description: "Reboot precondition: no RAID or ZFS rebuild is running and nothing is degraded"
+    contents:
+      - src: contrib/storage/storage.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/storage.hook
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/doc/reboot-orchestrator-storage/copyright
         file_info:
           mode: 0644
 

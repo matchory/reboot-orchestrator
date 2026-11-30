@@ -1,0 +1,4 @@
+[Hook]
+Description=No RAID or ZFS rebuild is running and nothing is degraded
+Phase=precondition
+ExecStart=/usr/libexec/reboot-orchestrator/storage
