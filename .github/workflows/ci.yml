@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: shellcheck contrib/examples/*.sh scripts/*.sh
+      - run: shellcheck contrib/examples/*.sh scripts/*.sh test/*/run.sh
       - run: go vet ./...
       - run: go vet -tags e2e ./test/e2e
       - run: go test ./...

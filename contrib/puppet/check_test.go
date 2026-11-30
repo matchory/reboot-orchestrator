@@ -112,11 +112,19 @@ func TestSummaryWithoutSectionsBlocks(t *testing.T) {
 	}
 }
 
-func TestFutureLastRunBlocks(t *testing.T) {
+func TestFutureLastRunWithinSkewPasses(t *testing.T) {
 	root := t.TempDir()
-	put(t, root, stateDir+"last_run_summary.yaml", summaryYAML(now.Unix()+60, 0, 0, 0))
+	put(t, root, stateDir+"last_run_summary.yaml", summaryYAML(now.Add(5*time.Minute).Unix(), 0, 0, 0))
+	if code, reason := check(root, now, 2*time.Hour); code != 0 {
+		t.Errorf("got %d, %q", code, reason)
+	}
+}
+
+func TestFutureLastRunBeyondSkewBlocks(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, stateDir+"last_run_summary.yaml", summaryYAML(now.Add(5*time.Minute+time.Second).Unix(), 0, 0, 0))
 	code, reason := check(root, now, 2*time.Hour)
-	if code != 1 || reason != "puppet last_run is in the future" {
+	if code != 1 || reason != "puppet last_run is more than 5m0s in the future" {
 		t.Errorf("got %d, %q", code, reason)
 	}
 }

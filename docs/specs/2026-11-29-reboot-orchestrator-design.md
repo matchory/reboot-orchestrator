@@ -564,10 +564,12 @@ security updates.
   a node drained by hand stays drained.
 - `elasticsearch.hook` and its script: drain checks the cluster is green
   (and, unless `REQUIRE_REPLICAS=0`, that every index has a replica), else
-  75; records whether allocation was already restricted; sets
-  `cluster.routing.allocation.enable=primaries` and flushes. Restore waits
-  for the node to rejoin, resets allocation unless it was restricted before,
-  and waits for yellow. One fleet lock group per cluster with one slot keeps
+  75. If allocation is unrestricted, or a marker in its `$STATE_DIRECTORY`
+  says this hook restricted it, it writes the marker and sets
+  `cluster.routing.allocation.enable=primaries`; a restriction the operator
+  made is left alone. Then it flushes. Restore waits for the node to rejoin
+  and, only with the marker, resets allocation, waits for yellow and removes
+  the marker. One fleet lock group per cluster with one slot keeps
   a second node from draining while the first recovers.
 
 **Alert rules** in `contrib/prometheus/reboot-orchestrator.rules.yml`, with

@@ -25,6 +25,10 @@ var summaryPaths = []string{
 
 // check returns the hook's exit code and the reason for it. root is the
 // filesystem root the Puppet paths hang off.
+// maxClockSkew is how far in the future last_run may lie, so a small clock
+// correction after the run does not block.
+const maxClockSkew = 5 * time.Minute
+
 func check(root string, now time.Time, maxAge time.Duration) (int, string) {
 	lock, err := firstExisting(root, lockPaths)
 	if err != nil {
@@ -50,8 +54,8 @@ func check(root string, now time.Time, maxAge time.Duration) (int, string) {
 		return hookexit.Fail, fmt.Sprintf("puppet last_run_summary.yaml: %v", err)
 	}
 	age := now.Sub(time.Unix(s.LastRun, 0))
-	if age < 0 {
-		return hookexit.Fail, "puppet last_run is in the future"
+	if age < -maxClockSkew {
+		return hookexit.Fail, fmt.Sprintf("puppet last_run is more than %s in the future", maxClockSkew)
 	}
 	if age > maxAge {
 		return hookexit.Fail, fmt.Sprintf("puppet last run was %s ago (more than %s)", age, maxAge)

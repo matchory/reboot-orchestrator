@@ -122,6 +122,30 @@ func TestSwarmRestore(t *testing.T) {
 	}
 }
 
+func TestSwarmURLWithCredentialsReachesCurl(t *testing.T) {
+	needTools(t)
+	var user, pass, path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, _ = r.BasicAuth()
+		path = r.URL.Path
+	}))
+	defer srv.Close()
+	const pw = `p"a\ss`
+	url := strings.Replace(srv.URL, "http://", "http://user:"+pw+"@", 1) + "/"
+	res := runScript(t, "swarm-auto-drain.sh", "drain", t.TempDir(), "SWARM_AUTO_DRAIN_URL="+url)
+	if res.code != 0 || user != "user" || pass != pw || path != "/acquire" {
+		t.Errorf("exit %d; server saw %q:%q at %q", res.code, user, pass, path)
+	}
+}
+
+func TestSwarmURLWithControlCharacterRejected(t *testing.T) {
+	needTools(t)
+	res := runScript(t, "swarm-auto-drain.sh", "drain", t.TempDir(), "SWARM_AUTO_DRAIN_URL=http://u:secret@127.0.0.1:1/\nproxy = \"x\"")
+	if res.code != 1 || !strings.Contains(res.reason, "control character") || strings.Contains(res.reason, "secret") || strings.Contains(res.reason, "proxy") {
+		t.Errorf("exit %d, reason %q", res.code, res.reason)
+	}
+}
+
 // fakeES answers the calls elasticsearch.sh makes and records the others.
 type fakeES struct {
 	health, indices, nodes, allocation, transient string

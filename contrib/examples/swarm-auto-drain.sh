@@ -15,11 +15,18 @@ finish() {
 }
 
 [ -n "${SWARM_AUTO_DRAIN_URL:-}" ] || finish 1 "SWARM_AUTO_DRAIN_URL is not set"
+case "$SWARM_AUTO_DRAIN_URL" in
+*[[:cntrl:]]*) finish 1 "SWARM_AUTO_DRAIN_URL contains a control character" ;;
+esac
 base=${SWARM_AUTO_DRAIN_URL%/}
 
-# curl exits non-zero on transport errors; the status is then 000.
+# The URL, userinfo included, goes to curl on stdin: argv is world-readable in
+# /proc. Quotes and backslashes are escaped for the config syntax. curl exits
+# non-zero on transport errors; the status is then 000.
 post() {
-	curl -s -o /dev/null -w '%{http_code}' -X POST --max-time "$1" "$base$2" || true
+	url=$(printf '%s' "$base$2" | sed 's/\\/\\\\/g; s/"/\\"/g')
+	printf 'url = "%s"\n' "$url" |
+		curl --config - -s -o /dev/null -w '%{http_code}' -X POST --max-time "$1" || true
 }
 
 case "${1:-}" in

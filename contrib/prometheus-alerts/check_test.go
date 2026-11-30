@@ -183,3 +183,20 @@ func TestLoadSettingsErrorOmitsCredentials(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestLoadSettingsSchemelessURLNamesNoPart(t *testing.T) {
+	_, err := loadSettings(func(k string) string {
+		if k == "PROMETHEUS_URL" {
+			return "reader:s3cret@prom:9090"
+		}
+		return ""
+	}, "h")
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, part := range []string{"reader", "s3cret", "prom", "9090"} {
+		if strings.Contains(err.Error(), part) {
+			t.Errorf("err %q names %q", err, part)
+		}
+	}
+}

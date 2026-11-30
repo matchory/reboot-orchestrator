@@ -30,7 +30,8 @@ Holds the reboot while Puppet is running or its last run was not clean.
 - Then reads the first `last_run_summary.yaml` it finds in
   `/opt/puppetlabs/puppet/public/`, `/opt/puppetlabs/puppet/cache/state/`,
   `/var/cache/puppet/public/` or `/var/cache/puppet/state/`. Exit 1 if there
-  is none, it does not parse, the run is older than `PUPPET_MAX_AGE`, or it
+  is none, it does not parse, the run is older than `PUPPET_MAX_AGE` or more
+  than 5 minutes in the future (clock skew up to that is tolerated), or it
   had failed resources, resources that failed to restart, or failed events.
 
 | Variable | Default | Meaning |
@@ -175,7 +176,9 @@ Needs curl.
 
 | Variable | Meaning |
 |---|---|
-| `SWARM_AUTO_DRAIN_URL` | The coordinator's base URL. Required. |
+| `SWARM_AUTO_DRAIN_URL` | The coordinator's base URL. Required. May hold `user:password@`. |
+
+The URL reaches curl on its standard input, never on its command line.
 
 Drain is `POST /acquire`: 200 is drained; 409 (no free slot) and 503 (manager
 quorum would break) exit 75; anything else exits 1. Restore is

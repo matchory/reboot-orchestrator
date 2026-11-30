@@ -18,6 +18,7 @@
 - Helpers follow the hook contract: exit 0 pass, 75 temporary failure, 1 failure; the reason's first line goes to `$REBOOT_ORCHESTRATOR_REASON_FILE`.
 - Contrib settings only from environment variables, read from `/etc/reboot-orchestrator/contrib/<name>.env` through the hook's `EnvironmentFile=`; no `.env` file is shipped.
 - Contrib packages depend on `reboot-orchestrator (= <same version>)`.
+  Superseded: the dependency is unversioned, `reboot-orchestrator` (spec amended).
 - No Matchory names, labels or hostnames in code, tests or packaging. The one exception: the example names the public `matchory/swarm-auto-drain` project.
 - Nothing is published before a `v*` tag: no Release, no Pages deploy, no use of the `release` environment outside tag pushes.
 - GitHub Actions are pinned by full commit SHA. Tool downloads (promtool, cloud images) are pinned by version and sha256 and bumped by hand.
@@ -244,6 +245,8 @@ Expected: PASS, including `TestLoggedInUsersNoSessions`.
 ---
 
 ### Task 5: Contrib packages
+
+Superseded: `dependencies` is the unversioned `[reboot-orchestrator]` (spec amended).
 
 **Files:**
 - Modify: `.goreleaser.yaml`, `test/integration/run.sh`, `test/integration/package_test.go`

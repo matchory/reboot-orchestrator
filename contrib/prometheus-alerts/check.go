@@ -36,7 +36,11 @@ func loadSettings(getenv func(string) string, hostname string) (settings, error)
 		// url.Error quotes the raw value, credentials included.
 		return settings{}, errors.New("PROMETHEUS_URL: not a valid URL")
 	}
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if u.Scheme != "http" && u.Scheme != "https" {
+		// Without an http(s) scheme the "scheme" may be a username.
+		return settings{}, errors.New("PROMETHEUS_URL: want an http or https URL")
+	}
+	if u.Host == "" {
 		return settings{}, fmt.Errorf("PROMETHEUS_URL: want an http or https URL with a host, got %s", endpoint(u))
 	}
 	sel := strings.TrimSpace(getenv("PROMETHEUS_ALERT_SELECTOR"))
