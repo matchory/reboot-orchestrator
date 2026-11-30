@@ -7,16 +7,16 @@ tests:
   - name: reboot overdue
     interval: 1m
     input_series:
-      # Required for 8 days: overdue.
+      # Required for 7d+1h at eval time: overdue.
       - series: 'reboot_orchestrator_reboot_required{instance="a",job="j"}'
         values: '1x12000'
       - series: 'reboot_orchestrator_reboot_required_since_timestamp_seconds{instance="a",job="j"}'
-        values: '0x12000'
-      # Required for 6 days: not overdue yet.
+        values: '82800x12000'
+      # Required for 7d-1h at eval time: not overdue yet.
       - series: 'reboot_orchestrator_reboot_required{instance="b",job="j"}'
         values: '1x12000'
       - series: 'reboot_orchestrator_reboot_required_since_timestamp_seconds{instance="b",job="j"}'
-        values: '172800x12000'
+        values: '90000x12000'
       # Not required: the old timestamp does not matter.
       - series: 'reboot_orchestrator_reboot_required{instance="c",job="j"}'
         values: '0x12000'
@@ -49,7 +49,7 @@ tests:
               instance: three
               job: j
             exp_annotations:
-              summary: "three: the last 3 or more reboot-orchestrator runs were unsuccessful; run `journalctl -u reboot-orchestrator` for the reason"
+              summary: "three: 3 or more consecutive reboot-orchestrator runs were unsuccessful; run `journalctl -u reboot-orchestrator` for the reason"
 
   - name: host did not return healthy
     interval: 1m
@@ -149,4 +149,4 @@ tests:
               job: j
               file: /var/lib/node_exporter/reboot-orchestrator-status.prom
             exp_annotations:
-              summary: "stale: reboot-orchestrator metrics were last written over 2h ago; check `systemctl status reboot-orchestrator.timer`"
+              summary: "stale: reboot-orchestrator metrics were last written over 2h ago; run `journalctl -u reboot-orchestrator-metrics`, and `reboot-orchestrator verify` since an invalid config is the usual cause"

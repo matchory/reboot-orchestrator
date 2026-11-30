@@ -15,7 +15,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.instance }}: the last 3 or more reboot-orchestrator runs were unsuccessful; run `journalctl -u reboot-orchestrator` for the reason"
+          summary: "{{ $labels.instance }}: 3 or more consecutive reboot-orchestrator runs were unsuccessful; run `journalctl -u reboot-orchestrator` for the reason"
 
       - alert: RebootOrchestratorHostDidNotReturnHealthy
         expr: >-
@@ -45,4 +45,4 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.instance }}: reboot-orchestrator metrics were last written over 2h ago; check `systemctl status reboot-orchestrator.timer`"
+          summary: "{{ $labels.instance }}: reboot-orchestrator metrics were last written over 2h ago; run `journalctl -u reboot-orchestrator-metrics`, and `reboot-orchestrator verify` since an invalid config is the usual cause"
