@@ -1,0 +1,6 @@
+[Hook]
+Description=The etcd cluster keeps quorum without this member
+Phase=precondition
+ExecStart=/usr/local/libexec/etcd.sh check
+ConditionPathExists=/usr/bin/etcdctl
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/etcd.env

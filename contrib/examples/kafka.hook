@@ -1,0 +1,5 @@
+[Hook]
+Description=No Kafka partition is under-replicated
+Phase=precondition
+ExecStart=/usr/local/libexec/kafka.sh check
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/kafka.env

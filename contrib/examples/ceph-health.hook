@@ -1,0 +1,6 @@
+[Hook]
+Description=The Ceph cluster is HEALTH_OK
+Phase=precondition
+ExecStart=/usr/local/libexec/ceph.sh check
+ConditionPathExists=/usr/bin/ceph
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/ceph.env

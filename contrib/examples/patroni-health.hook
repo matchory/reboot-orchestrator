@@ -1,0 +1,5 @@
+[Hook]
+Description=Every Patroni member runs and keeps up
+Phase=precondition
+ExecStart=/usr/local/libexec/patroni.sh check
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/patroni.env

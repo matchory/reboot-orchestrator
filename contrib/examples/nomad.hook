@@ -1,0 +1,8 @@
+[Hook]
+Description=Drain this Nomad client
+Phase=drain
+ExecStart=/usr/local/libexec/nomad.sh drain
+ExecRestore=/usr/local/libexec/nomad.sh restore
+TimeoutSec=30min
+ConditionPathExists=/usr/bin/nomad
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/nomad.env
