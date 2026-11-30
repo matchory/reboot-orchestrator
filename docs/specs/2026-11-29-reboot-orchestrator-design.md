@@ -190,8 +190,9 @@ from `/etc/reboot-orchestrator/reboot-orchestrator.conf.d/`,
 `/usr/lib/reboot-orchestrator/reboot-orchestrator.conf.d/`, sorted by file
 name across all three, a same-named file in an earlier directory hiding
 later ones (systemd's order, unlike Zincati's, where `/run` wins). Later
-assignments win; an empty assignment resets a list. Unknown keys and
-unparsable values are an error: `run` reports outcome `failed` with the
+assignments win; an empty assignment resets a list, or a single-value key to
+its default. Unknown keys, unparsable values, `TimeZone=Local` and a
+retry interval or timeout that is not positive are an error: `run` reports outcome `failed` with the
 reason, `verify` reports.
 
 ```ini
@@ -615,11 +616,13 @@ apt source `deb [signed-by=…] <Pages URL> stable main`.
 **Before publication.** The repository stays private until it is published,
 and nothing is published before then: no tag, no Release, no Pages site.
 The first tag comes when the repository goes public, before the first
-install in production. Until then, and after, every push to `main` and
-every PR runs the release workflow without publishing: a snapshot build,
-signed with a key generated in the job, an apt repository built the same
-way, and the core and every contrib package installed from it with `apt`
-(as a `file:` source with `signed-by=`) in each distro's test container.
+install in production. Until then, and after, every push and every PR
+exercises the release path without publishing: CI's integration job makes a
+snapshot build (goreleaser's own signing skipped), builds the apt repository
+with `scripts/build-apt-repo.sh` and a key generated in each distro's test
+container, and installs the core and every contrib package from it with
+`apt` (as a `file:` source with `signed-by=`). The tag workflow itself runs
+only on tags.
 Enabling Pages and creating the `release` environment are steps in
 `docs/releasing.md`, done at publication.
 
