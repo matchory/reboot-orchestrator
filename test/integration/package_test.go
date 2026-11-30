@@ -166,6 +166,8 @@ func TestRemoveRefusedWhileRunInProgress(t *testing.T) {
 	if got := strings.TrimSpace(sh(t, "systemctl show -p ActiveState --value reboot-orchestrator.service")); got != "activating" {
 		t.Fatalf("run service %q, want activating", got)
 	}
+	// apt removes the dependent contrib packages before dpkg refuses the core one.
+	t.Cleanup(func() { shOut("DEBIAN_FRONTEND=noninteractive apt-get install -y /debs/*.deb") })
 	out, err := execOut("DEBIAN_FRONTEND=noninteractive apt-get remove -y reboot-orchestrator")
 	if err == nil || !strings.Contains(out, "a reboot run or restore is in progress; retry later") {
 		t.Fatalf("remove while running: err %v\n%s", err, out)
@@ -180,6 +182,8 @@ func TestRemoveRefusedWhileRunInProgress(t *testing.T) {
 
 func TestRemoveCleansUp(t *testing.T) {
 	sh(t, "systemctl enable --now reboot-orchestrator.timer")
+	// The contrib packages depend on the core one; purge them first.
+	sh(t, "DEBIAN_FRONTEND=noninteractive apt-get purge -y reboot-orchestrator-puppet reboot-orchestrator-docker reboot-orchestrator-prometheus reboot-orchestrator-logged-in-users")
 	sh(t, "DEBIAN_FRONTEND=noninteractive apt-get remove -y reboot-orchestrator")
 	for _, u := range []string{
 		"reboot-orchestrator.timer",

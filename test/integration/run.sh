@@ -6,7 +6,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 distros=${*:-debian12 debian13 ubuntu2404 ubuntu2604}
-package_tests='^(TestInstallLeavesTimerDisabled|TestGeneratorDropinPresent|TestTimerEnableShowsNextElapse|TestVerifyCleanInstall|TestRestoreAndHealthCheckDoNotDelayBoot|TestReinstallKeepsOperatorState|TestRemoveRefusedWhileRunInProgress|TestRemoveCleansUp|TestReinstallAfterRemoveRestoresState)$'
+package_tests='^(TestInstallLeavesTimerDisabled|TestGeneratorDropinPresent|TestTimerEnableShowsNextElapse|TestVerifyCleanInstall|TestRestoreAndHealthCheckDoNotDelayBoot|TestReinstallKeepsOperatorState|TestRemoveRefusedWhileRunInProgress|TestRemoveCleansUp|TestReinstallAfterRemoveRestoresState|TestContribHooksInstalled|TestContribDryRunListsHooks|TestVerifyWithContrib)$'
 arch=$(docker version --format '{{.Server.Arch}}')
 out=$(mktemp -d)
 ct=
@@ -23,7 +23,7 @@ trap cleanup EXIT
 # through the Go sum database) and not tracked by Dependabot or Renovate:
 # bump it by hand.
 GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive
-deb=$(ls dist/reboot-orchestrator_*_"$arch".deb)
+debs=$(ls dist/*_"$arch".deb)
 
 export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"
 go build -o "$out/reboot-orchestrator" ./cmd/reboot-orchestrator
@@ -65,9 +65,13 @@ for d in $distros; do
 
 	echo "=== $d (package)"
 	boot "$d"
-	docker cp "$deb" "$ct:/reboot-orchestrator.deb"
+	docker exec "$ct" mkdir /debs
+	for f in $debs; do
+		docker cp "$f" "$ct:/debs/"
+		case $f in dist/reboot-orchestrator_*) docker cp "$f" "$ct:/reboot-orchestrator.deb" ;; esac
+	done
 	docker cp "$out/integration.test" "$ct:/integration.test"
-	docker exec "$ct" env DEBIAN_FRONTEND=noninteractive apt-get install -y /reboot-orchestrator.deb
+	docker exec "$ct" sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y /debs/*.deb'
 	docker exec "$ct" /integration.test -test.v -test.timeout 5m -test.run "$package_tests"
 	docker rm -f "$ct" >/dev/null
 	ct=

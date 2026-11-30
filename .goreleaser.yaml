@@ -3,8 +3,45 @@ version: 2
 project_name: reboot-orchestrator
 
 builds:
-  - main: ./cmd/reboot-orchestrator
+  - id: reboot-orchestrator
+    main: ./cmd/reboot-orchestrator
     binary: reboot-orchestrator
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+  - id: puppet
+    main: ./contrib/puppet
+    binary: puppet
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+  - id: docker
+    main: ./contrib/docker
+    binary: docker
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+  - id: prometheus-alerts
+    main: ./contrib/prometheus-alerts
+    binary: prometheus-alerts
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+  - id: logged-in-users
+    main: ./contrib/logged-in-users
+    binary: logged-in-users
     env:
       - CGO_ENABLED=0
     goos: [linux]
@@ -14,10 +51,12 @@ builds:
 
 archives:
   - formats: [tar.gz]
+    ids: [reboot-orchestrator]
     files: [LICENSE]
 
 nfpms:
   - id: deb
+    ids: [reboot-orchestrator]
     package_name: reboot-orchestrator
     formats: [deb]
     maintainer: Matchory GmbH
@@ -49,6 +88,90 @@ nfpms:
       postinstall: packaging/postinst
       preremove: packaging/prerm
       postremove: packaging/postrm
+
+  - id: puppet
+    ids: [puppet]
+    package_name: reboot-orchestrator-puppet
+    formats: [deb]
+    maintainer: Matchory GmbH
+    vendor: Matchory GmbH
+    homepage: https://github.com/matchory/reboot-orchestrator
+    license: MIT
+    description: "Reboot precondition: Puppet's last run is fresh and clean"
+    section: admin
+    bindir: /usr/libexec/reboot-orchestrator
+    dependencies: [reboot-orchestrator]
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    contents:
+      - src: contrib/puppet/puppet.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/puppet.hook
+      - src: LICENSE
+        dst: /usr/share/doc/reboot-orchestrator-puppet/copyright
+        file_info:
+          mode: 0644
+
+  - id: docker
+    ids: [docker]
+    package_name: reboot-orchestrator-docker
+    formats: [deb]
+    maintainer: Matchory GmbH
+    vendor: Matchory GmbH
+    homepage: https://github.com/matchory/reboot-orchestrator
+    license: MIT
+    description: "Reboot precondition: no running container opts out of reboots"
+    section: admin
+    bindir: /usr/libexec/reboot-orchestrator
+    dependencies: [reboot-orchestrator]
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    contents:
+      - src: contrib/docker/docker.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/docker.hook
+      - src: LICENSE
+        dst: /usr/share/doc/reboot-orchestrator-docker/copyright
+        file_info:
+          mode: 0644
+
+  - id: prometheus-alerts
+    ids: [prometheus-alerts]
+    package_name: reboot-orchestrator-prometheus
+    formats: [deb]
+    maintainer: Matchory GmbH
+    vendor: Matchory GmbH
+    homepage: https://github.com/matchory/reboot-orchestrator
+    license: MIT
+    description: "Reboot precondition: no matching Prometheus alert is firing"
+    section: admin
+    bindir: /usr/libexec/reboot-orchestrator
+    dependencies: [reboot-orchestrator]
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    contents:
+      - src: contrib/prometheus-alerts/prometheus-alerts.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/prometheus-alerts.hook
+      - src: LICENSE
+        dst: /usr/share/doc/reboot-orchestrator-prometheus/copyright
+        file_info:
+          mode: 0644
+
+  - id: logged-in-users
+    ids: [logged-in-users]
+    package_name: reboot-orchestrator-logged-in-users
+    formats: [deb]
+    maintainer: Matchory GmbH
+    vendor: Matchory GmbH
+    homepage: https://github.com/matchory/reboot-orchestrator
+    license: MIT
+    description: "Reboot precondition: no one is logged in"
+    section: admin
+    bindir: /usr/libexec/reboot-orchestrator
+    dependencies: [reboot-orchestrator]
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    contents:
+      - src: contrib/logged-in-users/logged-in-users.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/logged-in-users.hook
+      - src: LICENSE
+        dst: /usr/share/doc/reboot-orchestrator-logged-in-users/copyright
+        file_info:
+          mode: 0644
 
 checksum:
   name_template: checksums.txt
