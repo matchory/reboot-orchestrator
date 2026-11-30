@@ -1,7 +1,9 @@
 # reboot-orchestrator — design
 
 **Status:** Draft 2026-11-29; contrib, releases, the VM test and docs
-(§7.9–7.12) amended 2026-11-30.
+(§7.9–7.12) amended 2026-11-30; the `rebootctl` command, `test-hook`, the
+restore context, five more contrib packages and the Pages layout amended
+2026-11-30.
 **Origin:** extracted from a production fleet's in-house reboot tooling
 (Matchory's `safe_reboot` Puppet module, in the private `matchory/platform`
 repo), which has rebooted that fleet nightly since October 2026.
@@ -112,8 +114,9 @@ required reboot); notifications (a drain hook can notify).
   the search-path and drop-in merging is ours).
 - Runs as root.
 - No network access in the core except the FleetLock client.
-- Config keys, the hook contract, unit and target names and metric names are
-  public API from 1.0 (semantic versioning).
+- Config keys, the hook contract, the command name and its subcommands, unit
+  and target names and metric names are public API from 1.0 (semantic
+  versioning).
 - License MIT, copyright Matchory GmbH, repo `matchory/reboot-orchestrator`.
 
 ## 6. Approaches
@@ -154,16 +157,21 @@ and our hosts).
 
 | File | Purpose |
 |---|---|
-| `/usr/bin/reboot-orchestrator` | The binary, all subcommands (§7.8) |
-| `reboot-orchestrator.service` | Oneshot `reboot-orchestrator run` |
+| `/usr/bin/rebootctl` | The binary, all subcommands (§7.8) |
+| `reboot-orchestrator.service` | Oneshot `rebootctl run` |
 | `reboot-orchestrator.timer` | Fires at each maintenance window start; `OnCalendar=`/`RandomizedDelaySec=` come from the generator |
 | `/usr/lib/systemd/system-generators/reboot-orchestrator-generator` | Writes the timer drop-in from the config (§7.2) |
-| `reboot-orchestrator-restore.service` | `Type=exec` `reboot-orchestrator restore` after `network-online.target`, not waiting for `multi-user.target` and not holding up boot while restores run; `Restart=on-failure`, `RestartSec=5min` |
-| `reboot-orchestrator-health-check.service` | `Type=exec` `reboot-orchestrator health-check` after `multi-user.target` and the restore service, not holding up boot; `RemainAfterExit=yes`, `Restart=on-failure`, `RestartSec=5min`. It may start while restores still run and retries until they are done (§7.4) |
-| `reboot-orchestrator-metrics.{service,timer}` | Hourly `reboot-orchestrator metrics`; no-op when metrics are off |
+| `reboot-orchestrator-restore.service` | `Type=exec` `rebootctl restore` after `network-online.target`, not waiting for `multi-user.target` and not holding up boot while restores run; `Restart=on-failure`, `RestartSec=5min` |
+| `reboot-orchestrator-health-check.service` | `Type=exec` `rebootctl health-check` after `multi-user.target` and the restore service, not holding up boot; `RemainAfterExit=yes`, `Restart=on-failure`, `RestartSec=5min`. It may start while restores still run and retries until they are done (§7.4) |
+| `reboot-orchestrator-metrics.{service,timer}` | Hourly `rebootctl metrics`; no-op when metrics are off |
 | `reboot-orchestrator-{precondition,stop,health}.target` | §7.6; `RefuseManualStart=yes` |
 | `/etc/reboot-orchestrator/reboot-orchestrator.conf` | Commented defaults, like `journald.conf` |
 | `/usr/lib/reboot-orchestrator/hooks/` | Vendor hooks (empty in the core package) |
+
+**Names.** The command is `rebootctl`, as `systemctl` is to systemd; the
+project, the packages, the units, the directories, the environment variables
+and the metrics keep the name `reboot-orchestrator`. The generator is the
+same binary under the name `reboot-orchestrator-generator`.
 
 Units live in `/usr/lib/systemd/system/`. The package enables the restore,
 health-check and metrics units, never the timer.
@@ -176,7 +184,7 @@ services: it also holds operator hooks and drop-ins, so it is never removed).
 reboots itself once `systemctl enable --now reboot-orchestrator.timer` has
 been run, and not before. A host that should never reboot itself leaves the
 timer disabled and still gets metrics, restore and health checks.
-`reboot-orchestrator pause --reason <text>` is a temporary operator hold on
+`rebootctl pause --reason <text>` is a temporary operator hold on
 an enabled host: a state file outside config management's reach (which would
 otherwise re-enable a disabled timer), kept until `unpause`. A paused `run`
 ends with outcome `paused`.
@@ -328,6 +336,12 @@ else or a timeout is a failure.
 - **Preconditions** must not change state; `run --dry-run` runs them. In a
   dry run `REBOOT_ORCHESTRATOR_DRY_RUN=1` is set so a hook can skip side
   effects like notifications.
+- **Restore context:** a restore gets `REBOOT_ORCHESTRATOR_RESTORE=aborted`
+  when the host has not rebooted since its drain, and `after-boot` when it
+  has. The drain record keeps the boot ID the drain ran in; the runner
+  compares it with the current one, so a manual `rebootctl restore` in the
+  same boot is `aborted` too, and a host that crashed mid-drain is
+  `after-boot`. A hook that needs no difference ignores it.
 - **Restore** is one idempotent action for both cases. After an aborted
   attempt it runs for every drain that started, the failing one included,
   most recent first, right away. After a reboot it runs from
@@ -363,7 +377,7 @@ else or a timeout is a failure.
   again is active. Otherwise the lock stays held, as after a failed health
   check, and the journal says why.
 
-**Run sequence** (`reboot-orchestrator run`):
+**Run sequence** (`rebootctl run`):
 
 1. Not paused, else `paused`. (A disabled timer never starts `run`; a manual
    `run` on such a host proceeds, as any manual start of a unit does.)
@@ -413,7 +427,7 @@ structured journal entry with `REBOOT_ORCHESTRATOR_OUTCOME=` and
 `REBOOT_ORCHESTRATOR_REASON=` fields: the per-run report. The outcome,
 reason and time are also kept in the state, where `status` reads them.
 
-**Health check** (`reboot-orchestrator health-check`), after boot:
+**Health check** (`rebootctl health-check`), after boot:
 1. Fail if `boot_id` equals the recorded one (the reboot did not happen),
    whatever the timestamps say; with none recorded, fail only if a reboot
    was started after the last successful health check.
@@ -503,6 +517,7 @@ missing.
 | `cat <hook>` | The merged hook with drop-ins, like `systemctl cat` |
 | `metrics` | Writes the periodic metrics |
 | `defer-while-active <glob>…` | Precondition helper: 75 while a matching unit is active or activating |
+| `test-hook <hook> [--restore [--after-boot]]` | Runs one hook's `ExecStart=` (or, with `--restore`, its `ExecRestore=` with `REBOOT_ORCHESTRATOR_RESTORE=aborted`, or `after-boot`) exactly as a run would: merged with its drop-ins, its conditions checked (a false one prints the skip and exits 0), as the same transient unit with the same environment, `$STATE_DIRECTORY` and timeout. Prints the result (`pass`, `temporary failure: <reason>`, `failure: <reason>`, `killed after <n>s`) and exits 0, 75 or 1 to match. Also takes a precondition or health target member by unit name. Writes no drain record and no outcome; a drain it runs stays in effect until its restore is run, and the command says so. Refuses stop hooks; refuses a hook with a drain record, pointing at `restore` (so it never stands in for a real restore, and never runs the same transient unit as the restore service); takes the run lock as `release-lock` does, so it refuses while a run or health check is in progress |
 
 ### 7.9 Contrib, in the same repo
 
@@ -510,7 +525,7 @@ missing.
 goreleaser config and released with the core, depending on
 `reboot-orchestrator` (unversioned: every package ships from the same tag, and
 a contrib hook that comes to need a newer core states `>=` that version). As with any Debian package,
-installing it turns it on: it ships one hook in
+installing it turns it on: it ships its hooks (one, except `-rabbitmq`) in
 `/usr/lib/reboot-orchestrator/hooks/`, and installing
 `reboot-orchestrator-docker` is the decision to gate reboots on Docker.
 Masking the hook (§7.3) or removing the package turns it off. A package
@@ -532,10 +547,19 @@ variables are documented in `docs/contrib.md` and the helper's `--help`.
 | `reboot-orchestrator-puppet` | `puppet.hook`, precondition | 75 while `agent_catalog_run.lock` exists (checked first, in `/opt/puppetlabs/puppet/cache/state/` and `/var/cache/puppet/state/`). Then reads the first existing `last_run_summary.yaml` of `/opt/puppetlabs/puppet/public/`, `/opt/puppetlabs/puppet/cache/state/`, `/var/cache/puppet/public/`, `/var/cache/puppet/state/`. 1 if none exists, it does not parse, its `last_run` is older than `PUPPET_MAX_AGE` (systemd time span, default `2h`), or `resources.failed`, `resources.failed_to_restart` or `events.failure` is above 0 |
 | `reboot-orchestrator-docker` | `docker.hook`, precondition | Exit 0 if no `dockerd` binary exists (`/usr/bin/dockerd`, `/usr/sbin/dockerd`): no Docker, no containers to protect, as in-house. Otherwise lists running containers through the Engine API on `/run/docker.sock` (no `docker` CLI), filtered by `DOCKER_BLOCK_LABEL` (`key` or `key=value`, default `reboot-orchestrator.block=true`). Any match: 1, the reason naming the containers. A missing socket, an API error or no answer within 60s: 1 |
 | `reboot-orchestrator-prometheus` | `prometheus-alerts.hook`, precondition, `ConditionPathExists=/etc/reboot-orchestrator/contrib/prometheus-alerts.env` (required there) | Runs the instant query `ALERTS{alertstate="firing",<PROMETHEUS_ALERT_SELECTOR>,alertname!~"<PROMETHEUS_ALERT_IGNORE>"}` against `PROMETHEUS_URL` (required; any Prometheus-compatible query API; userinfo in the URL is sent as basic auth). `PROMETHEUS_ALERT_SELECTOR` is required too, one or more label matchers (`instance=~"%H.*"`); unset or empty exits 1, since matching every alert in the fleet would hold every host. `%H` in the selector expands to the host name. `PROMETHEUS_ALERT_IGNORE` defaults to `RebootOrchestrator.*`. Any series: 75, the reason naming the alerts. Query error, non-200 or no answer within 30s: 1 |
+| `reboot-orchestrator-package-manager` | `package-manager.hook`, precondition, `ConditionPathExists=/var/lib/dpkg/status` | 75 while a process holds `/var/lib/dpkg/lock-frontend` or `/var/lib/dpkg/lock` (tested with `F_GETLK`, which takes nothing, so an apt run starting meanwhile never fails on our account) or `apt-daily-upgrade.service` is active or activating. Then 1 if dpkg was left unfinished: a file in `/var/lib/dpkg/updates/`, or a package in `/var/lib/dpkg/status` whose state is not `installed`, `not-installed` or `config-files` (half-installed, unpacked, half-configured, triggers pending or awaited; a pending `update-initramfs` trigger is how a kernel update fails to boot), the reason naming up to three packages |
+| `reboot-orchestrator-storage` | `storage.hook`, precondition | md: for each `/sys/block/md*/md/`, 75 while `sync_action` is `resync`, `recover` or `reshape`; 1 if `degraded` is above 0 and the array is not recovering. `check` and `repair` pass: they resume after the reboot. ZFS, if `zpool` exists: `zpool status` (bounded at 60s, past which 1); 75 while a pool resilvers; 1 for a pool not `ONLINE` and not resilvering. A scrub passes: it resumes after the reboot. A host with neither passes. The reason names the array or pool and its state |
+| `reboot-orchestrator-alertmanager-silence` | `alertmanager-silence.hook`, drain, `ConditionPathExists=/etc/reboot-orchestrator/contrib/alertmanager-silence.env` (required there) | Drain: creates a silence through Alertmanager's v2 API at `ALERTMANAGER_URL` (required; userinfo is sent as basic auth) for `ALERTMANAGER_MATCHERS` (required; label matchers as in PromQL, `instance=~"%H.*",job="node"`; `%H` expands to the host name; unset or empty exits 1, since an empty matcher list would silence the fleet), ending after `ALERTMANAGER_SILENCE_DURATION` (systemd time span, default `2h`), so a host that never returns is not silenced for good. The silence ID goes into `$STATE_DIRECTORY`. Restore: with `REBOOT_ORCHESTRATOR_RESTORE=aborted`, expires the silence; with `after-boot`, moves its end to `ALERTMANAGER_SILENCE_GRACE` (default `15m`) from now, since the restore runs before the host's services are back. No ID, or a silence already expired: 0. Unreachable, non-2xx or no answer within 30s: 1. Its name sorts first among the shipped drains, so it drains first and restores last |
+| `reboot-orchestrator-rabbitmq` | `rabbitmq.hook`, precondition, and `rabbitmq-drain.hook`, drain; both `ConditionPathExists=/usr/sbin/rabbitmq-upgrade` | Precondition: 75 while `rabbitmq-queues check_if_node_is_quorum_critical` reports this node critical (its quorum queues would lose their majority), the reason naming the queues; 1 if the check cannot run. Drain: if the node is already in maintenance mode, records that in `$STATE_DIRECTORY` and passes; otherwise `rabbitmq-upgrade drain`. Restore: waits for the node to run (`RABBITMQ_START_TIMEOUT`, default `5m`), then `rabbitmq-upgrade revive`, unless the drain found it already in maintenance. For RabbitMQ installed on the host; a broker in a container is drained by whatever schedules the container |
+| `reboot-orchestrator-elasticsearch` | `elasticsearch.hook`, drain, `ConditionPathExists=/etc/reboot-orchestrator/contrib/elasticsearch.env` (required there) | The former example's behaviour, settings and test cases, in Go: drain checks the cluster is green (and, unless `REQUIRE_REPLICAS=0`, that every index has a replica), else 75; if allocation is unrestricted, or a marker in its `$STATE_DIRECTORY` says this hook restricted it, writes the marker and sets `cluster.routing.allocation.enable=primaries`, leaving a restriction the operator made alone; then flushes. Restore waits for the node to rejoin (`ES_REJOIN_TIMEOUT`) and, only with the marker, resets allocation, waits for yellow and removes the marker. `ES_URL` (required; userinfo sent as basic auth, never printed), `ES_NODE_NAME` (default: the host name), `ES_POLL_INTERVAL`. One fleet lock group per cluster with one slot keeps a second node from draining while the first recovers |
 | `reboot-orchestrator-logged-in-users` | `logged-in-users.hook`, precondition | Lists logind sessions over D-Bus. 75 while any `user`-class session that is not closing has a TTY or a remote host, the reason naming the users; each such attempt also sends a `wall` message that a reboot is waiting for them to log out. Exit 0 while `/run/reboot-orchestrator/allow-logged-in-users` exists (in `/run`, so the override ends with the reboot) |
 
 Why these exit codes. Puppet and Docker block (1), as in-house: a failed
-Puppet run or an opt-out container holds the host for the night. Firing
+Puppet run or an opt-out container holds the host for the night. So do an
+unfinished dpkg and a degraded array that is not rebuilding: a human has to
+look. A running apt, a rebuild and a quorum-critical RabbitMQ node clear by
+themselves, so they retry (75); a long rebuild ends the run
+`window_closed`, and the next window tries again. Firing
 alerts and logged-in users usually clear within a window, so they retry
 (75). A Prometheus that cannot be queried blocks rather than retries: a run
 that ends `window_closed` night after night does not raise
@@ -555,22 +579,21 @@ Not shipped: an apt security-updates collector. Debian's and Ubuntu's
 the docs show `apt_upgrades_pending{origin=~".*-security.*"}` for pending
 security updates.
 
-**Example drain hooks,** files in `contrib/examples/`, not packaged:
+**Examples,** files in `contrib/examples/`, not packaged, each with tests
+that run it against fakes:
 - `swarm-auto-drain.hook`: drain is `POST /acquire` to the public
   `matchory/swarm-auto-drain` coordinator (a public project, so naming it is
   no Matchory assumption, §2) (`SWARM_AUTO_DRAIN_URL`); 200
   drained, 409 (no free slot) and 503 (quorum) exit 75, anything else 1.
   Restore is `POST /release`, which acts only if this node holds a slot, so
   a node drained by hand stays drained.
-- `elasticsearch.hook` and its script: drain checks the cluster is green
-  (and, unless `REQUIRE_REPLICAS=0`, that every index has a replica), else
-  75. If allocation is unrestricted, or a marker in its `$STATE_DIRECTORY`
-  says this hook restricted it, it writes the marker and sets
-  `cluster.routing.allocation.enable=primaries`; a restriction the operator
-  made is left alone. Then it flushes. Restore waits for the node to rejoin
-  and, only with the marker, resets allocation, waits for yellow and removes
-  the marker. One fleet lock group per cluster with one slot keeps
-  a second node from draining while the first recovers.
+- `skeleton.py` (Python 3, standard library only) and `skeleton.sh` (POSIX
+  sh): a complete drain hook to copy, showing the reason file, 75 versus 1,
+  recording in `$STATE_DIRECTORY` that the service was already drained, an
+  idempotent restore that waits for its service, and the restore context.
+
+The integrations kept as examples rather than packages (Nomad, Consul, Ceph,
+Pacemaker, Patroni, etcd, Kafka) come with the docs site's cookbook.
 
 **Alert rules** in `contrib/prometheus/reboot-orchestrator.rules.yml`, with
 `promtool test rules` tests beside them. Thresholds are defaults to copy and
@@ -611,9 +634,16 @@ they are done by hand.
    GitHub Releases, so a Pages deploy that replaces the whole site keeps the
    older versions): `pool/main/…`, `dists/stable/main/binary-{amd64,arm64}/`,
    metadata by `apt-ftparchive`, signed with the subkey.
-3. It is deployed to GitHub Pages
-   (`https://matchory.github.io/reboot-orchestrator/`) with the public key
-   as `reboot-orchestrator-archive-keyring.gpg`.
+3. It is deployed to GitHub Pages under `/apt/`
+   (`https://matchory.github.io/reboot-orchestrator/apt/`) with the public
+   key as `reboot-orchestrator-archive-keyring.gpg`.
+
+The Pages site is shared: the docs site at its root, the apt repository under
+`/apt/`. A deploy replaces the whole site, so one workflow builds both every
+time, on a docs change on `main` and on a release, the apt repository always
+from the published Releases. The docs site and that workflow come with the
+docs amendment; until then the release deploys the apt repository alone,
+already under `/apt/`.
 
 Install, as the README shows it: the keyring into `/etc/apt/keyrings/`, an
 apt source `deb [signed-by=…] <Pages URL> stable main`.
@@ -644,9 +674,15 @@ Actions are pinned by commit SHA.
   units, targets, inhibitors, the stop batch and its restart on failure.
 - Contrib helpers: unit tests against fakes (an Engine API and a query API
   served over `httptest`, a Unix socket for Docker; summary fixtures for
-  Puppet; a fake logind). In the containers, each contrib package installs,
+  Puppet; a fake logind; fixture `/sys` and dpkg trees; fake `zpool` and
+  RabbitMQ CLIs; an Alertmanager API over `httptest`). In the containers, each contrib package installs,
   and `run --dry-run` lists its hook (or its skip, for `-prometheus` without
   config).
+- `test-hook`: unit tests for each result and refusal; in the containers,
+  a drain and its restore run through it as real transient units, and the
+  restore sees `REBOOT_ORCHESTRATOR_RESTORE`.
+- The examples: `skeleton.py` and `skeleton.sh` run as a drain and both
+  restores against a fake service, in the containers, through `test-hook`.
 - Alert rules: `promtool test rules`, one test per alert, firing and not
   firing.
 - **End-to-end VM test** (`test/e2e/`), a CI job per target distro on
@@ -673,6 +709,9 @@ Actions are pinned by commit SHA.
 
 ### 7.12 User docs
 
+This section covers the Markdown docs in the repository. The docs site, its
+cookbook and the shared Pages workflow (§7.10) are a later amendment.
+
 The README covers what the tool is, installing it from the apt repository,
 enabling the timer, pausing, and links to `docs/`:
 
@@ -680,7 +719,10 @@ enabling the timer, pausing, and links to `docs/`:
   config drop-ins.
 - `hooks.md`: the hook contract (§7.3, §7.4, §7.6) for hook authors,
   including that precondition and health target members must be
-  `Type=oneshot` without `RemainAfterExit=yes`.
+  `Type=oneshot` without `RemainAfterExit=yes`; the environment a hook runs
+  in (working directory, `PATH`, `HOME`, stdin, user, what is up when a
+  restore runs early in boot); `REBOOT_ORCHESTRATOR_RESTORE`; and
+  `rebootctl test-hook` as the way to try a hook before a real reboot.
 - `contrib.md`: each contrib package, its variables and defaults (the
   Prometheus env file can hold credentials: mode 0600), kured's
   alert warning, `pam_systemd inhibit=`, the alert rules,
@@ -696,7 +738,10 @@ enabling the timer, pausing, and links to `docs/`:
 
 ## 8. Left to the builder
 
-Go module layout and CLI library; exact D-Bus calls; how contrib helpers
+Go module layout and CLI library; the matcher parser for
+`ALERTMANAGER_MATCHERS`; how `-rabbitmq` tells a critical node from a CLI
+that cannot run, and detects maintenance mode; what `-storage` reads from
+`zpool status`; exact D-Bus calls; how contrib helpers
 parse Puppet's summary within the dependency limit; the ES example script's
 language and API calls; the VM test's harness; exact alert expressions; log
 wording.
