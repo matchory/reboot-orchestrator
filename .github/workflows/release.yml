@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      GPG_FINGERPRINT: ${{ vars.RELEASE_KEY_FINGERPRINT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Import signing key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: printf '%s\n' "$RELEASE_SIGNING_KEY" | gpg --batch --import
+      - name: GitHub Release
+        run: GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --clean
+
+  # Its own job, so a failure here re-runs without goreleaser.
+  apt-repo:
+    needs: release
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      GPG_FINGERPRINT: ${{ vars.RELEASE_KEY_FINGERPRINT }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Import signing key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: printf '%s\n' "$RELEASE_SIGNING_KEY" | gpg --batch --import
+      - name: Collect the newest releases' packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir debs
+          tags=$(gh release list --exclude-drafts --limit 5 --json tagName --jq '.[].tagName')
+          for tag in $tags; do
+            names=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            if grep -q '\.deb$' <<<"$names"; then
+              gh release download "$tag" --pattern '*.deb' --dir debs
+            fi
+          done
+      - name: Build the apt repository
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils
+          scripts/build-apt-repo.sh debs apt-repo "$GPG_FINGERPRINT"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: apt-repo
+
+  pages:
+    needs: apt-repo
+    runs-on: ubuntu-latest
+    environment: github-pages
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

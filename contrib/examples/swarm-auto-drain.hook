@@ -1,0 +1,6 @@
+[Hook]
+Description=Drain this Docker Swarm node through swarm-auto-drain
+Phase=drain
+ExecStart=/usr/local/libexec/swarm-auto-drain.sh drain
+ExecRestore=/usr/local/libexec/swarm-auto-drain.sh restore
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/swarm-auto-drain.env

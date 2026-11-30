@@ -1,0 +1,4 @@
+[Hook]
+Description=No one is logged in
+Phase=precondition
+ExecStart=/usr/libexec/reboot-orchestrator/logged-in-users

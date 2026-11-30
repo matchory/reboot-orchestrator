@@ -26,11 +26,13 @@ import (
 )
 
 // Exec runs hook actions and target members as transient or existing units,
-// with a reason file each, logging to Log (nil discards).
+// with a reason file each, logging to Log (nil discards). DryRun tells a
+// .hook's command so it can skip side effects.
 type Exec struct {
-	Paths paths.Paths
-	Sys   sysd.Systemd
-	Log   *slog.Logger
+	Paths  paths.Paths
+	Sys    sysd.Systemd
+	Log    *slog.Logger
+	DryRun bool
 }
 
 // Spec is the transient unit that runs one action, "start" or "restore", of
@@ -41,14 +43,18 @@ func (e Exec) Spec(h hook.Hook, action string) sysd.ExecSpec {
 	if action == "restore" {
 		argv = h.ExecRestore
 	}
+	env := []string{
+		"REBOOT_ORCHESTRATOR_PHASE=" + string(h.Phase),
+		"REBOOT_ORCHESTRATOR_ACTION=" + action,
+		"REBOOT_ORCHESTRATOR_REASON_FILE=" + e.reasonPath(unit),
+	}
+	if e.DryRun {
+		env = append(env, "REBOOT_ORCHESTRATOR_DRY_RUN=1")
+	}
 	return sysd.ExecSpec{
-		Unit: unit,
-		Argv: argv,
-		Env: []string{
-			"REBOOT_ORCHESTRATOR_PHASE=" + string(h.Phase),
-			"REBOOT_ORCHESTRATOR_ACTION=" + action,
-			"REBOOT_ORCHESTRATOR_REASON_FILE=" + e.reasonPath(unit),
-		},
+		Unit:            unit,
+		Argv:            argv,
+		Env:             env,
 		EnvironmentFile: h.EnvironmentFile,
 		User:            h.User,
 		Group:           h.Group,

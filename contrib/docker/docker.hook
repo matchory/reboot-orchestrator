@@ -1,0 +1,5 @@
+[Hook]
+Description=No running container opts out of reboots
+Phase=precondition
+ExecStart=/usr/libexec/reboot-orchestrator/docker
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/docker.env

@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    branches: ['**']
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -15,12 +17,31 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - run: shellcheck contrib/examples/*.sh scripts/*.sh test/*/run.sh
       - run: go vet ./...
+      - run: go vet -tags e2e ./test/e2e
       - run: go test ./...
       - run: CGO_ENABLED=0 go build ./cmd/...
 
   integration:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [debian12, debian13, ubuntu2404, ubuntu2604]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: test/integration/run.sh ${{ matrix.distro }}
+
+  e2e:
+    # needs KVM: public repositories only; switched on at publication
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -30,4 +51,33 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: test/integration/run.sh ${{ matrix.distro }}
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          test -w /dev/kvm || { echo "no KVM on this runner"; exit 1; }
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 cloud-image-utils
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test/e2e/cache
+          key: e2e-${{ matrix.distro }}-${{ hashFiles('test/e2e/images.txt') }}
+      # Same goreleaser pin as test/integration/run.sh.
+      - run: GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive,sign
+      - run: test/e2e/run.sh ${{ matrix.distro }}
+
+  rules:
+    runs-on: ubuntu-latest
+    env:
+      # Pinned by version and sha256 (from the release's sha256sums.txt); bumped by hand.
+      PROMETHEUS_VERSION: 3.16.0
+      PROMETHEUS_SHA256: 68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install promtool
+        run: |
+          tarball="prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"
+          curl -fsSLO "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/${tarball}"
+          echo "${PROMETHEUS_SHA256}  ${tarball}" | sha256sum -c -
+          tar -xzf "${tarball}" --strip-components=1 "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"
+      - run: ./promtool check rules contrib/prometheus/reboot-orchestrator.rules.yml
+      - run: ./promtool test rules contrib/prometheus/reboot-orchestrator.rules.test.yml

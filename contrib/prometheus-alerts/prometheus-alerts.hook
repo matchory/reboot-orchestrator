@@ -1,0 +1,6 @@
+[Hook]
+Description=No matching Prometheus alert is firing
+Phase=precondition
+ExecStart=/usr/libexec/reboot-orchestrator/prometheus-alerts
+ConditionPathExists=/etc/reboot-orchestrator/contrib/prometheus-alerts.env
+EnvironmentFile=/etc/reboot-orchestrator/contrib/prometheus-alerts.env

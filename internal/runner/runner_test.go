@@ -538,3 +538,21 @@ func TestTargetMemberUser(t *testing.T) {
 		})
 	}
 }
+
+func TestDryRunMarksPreconditionEnvironment(t *testing.T) {
+	for _, dry := range []bool{false, true} {
+		e := newEnv(t)
+		e.hook("x.hook", preHook)
+		var env []string
+		e.sys.OnRun = func(s sysd.ExecSpec) (sysd.ExecResult, error) {
+			if s.Unit == preUnit {
+				env = s.Env
+			}
+			return sysd.ExecResult{}, nil
+		}
+		e.run(Options{DryRun: dry})
+		if got := slices.Contains(env, "REBOOT_ORCHESTRATOR_DRY_RUN=1"); got != dry {
+			t.Fatalf("dry run %v: env %v", dry, env)
+		}
+	}
+}
