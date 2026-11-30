@@ -36,6 +36,32 @@ jobs:
           go-version-file: go.mod
       - run: test/integration/run.sh ${{ matrix.distro }}
 
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [debian12, debian13, ubuntu2404, ubuntu2604]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          test -w /dev/kvm || { echo "no KVM on this runner"; exit 1; }
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 cloud-image-utils
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test/e2e/cache
+          key: e2e-${{ matrix.distro }}-${{ hashFiles('test/e2e/images.txt') }}
+      # Same goreleaser pin as test/integration/run.sh.
+      - run: GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive,sign
+      - run: test/e2e/run.sh ${{ matrix.distro }}
+
   rules:
     runs-on: ubuntu-latest
     env:
