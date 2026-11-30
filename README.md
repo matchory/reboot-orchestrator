@@ -28,7 +28,7 @@ From the apt repository on GitHub Pages:
 ```sh
 sudo install -d -m 0755 /etc/apt/keyrings
 sudo curl -fsSLo /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg \
-  https://matchory.github.io/reboot-orchestrator/reboot-orchestrator-archive-keyring.gpg
+  https://matchory.github.io/reboot-orchestrator/apt/reboot-orchestrator-archive-keyring.gpg
 gpg --show-keys /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
 ```
 
@@ -41,7 +41,7 @@ Check that the fingerprint gpg shows is the release key's:
 Then add the source and install:
 
 ```sh
-echo 'deb [signed-by=/etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg] https://matchory.github.io/reboot-orchestrator/ stable main' |
+echo 'deb [signed-by=/etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg] https://matchory.github.io/reboot-orchestrator/apt/ stable main' |
   sudo tee /etc/apt/sources.list.d/reboot-orchestrator.list
 sudo apt update
 sudo apt install reboot-orchestrator
@@ -97,8 +97,9 @@ until `unpause`. A paused run ends with outcome `paused`.
   DST, drop-ins.
 - [Hooks](docs/hooks.md): the contract for writing preconditions, drains,
   stops and health checks.
-- [Contrib](docs/contrib.md): the Puppet, Docker, Prometheus and logged-in
-  users packages, the example drains and the alert rules.
+- [Contrib](docs/contrib.md): the integration packages (Puppet, Docker,
+  Prometheus, logged-in users, dpkg, RAID and ZFS, Alertmanager, RabbitMQ,
+  Elasticsearch), the example hooks and the alert rules.
 - [Operations](docs/operations.md): status, metrics, and recovering a host
   that is stuck.
 - [Releasing](docs/releasing.md): the release key, the workflow and
