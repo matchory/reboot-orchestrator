@@ -1,0 +1,150 @@
+# Releasing
+
+## How a release is made
+
+Pushing a tag `vX.Y.Z` runs [`.github/workflows/release.yml`](../.github/workflows/release.yml):
+
+1. The whole of [`ci.yml`](../.github/workflows/ci.yml) runs first.
+2. In the `release` environment, goreleaser (configured in
+   [`.goreleaser.yaml`](../.goreleaser.yaml)) builds the core and contrib
+   packages for amd64 and arm64 and the core tarballs, and creates the GitHub
+   Release with them, `checksums.txt` and its signature `checksums.txt.asc`.
+3. The apt repository is built from the newest releases' packages (how many
+   is set in `release.yml`), downloaded from GitHub Releases, so that each
+   Pages deploy, which replaces the whole site, still carries the older
+   versions. [`scripts/build-apt-repo.sh`](../scripts/build-apt-repo.sh) writes
+   `pool/main/`, `dists/stable/` and the signed `InRelease` and `Release.gpg`,
+   and exports the public key as `reboot-orchestrator-archive-keyring.gpg`.
+4. The repository is deployed to GitHub Pages,
+   `https://matchory.github.io/reboot-orchestrator/`.
+
+Versions follow semantic versioning; the package version is the tag without
+the `v`. The public API (configuration keys, the hook contract, unit, target
+and metric names) is frozen from `v1.0.0`.
+
+Every push and pull request runs `ci.yml` without publishing anything. Its
+`integration` job also builds snapshot packages, builds an apt repository
+from them signed with a key generated for the job, and installs every package
+from it with apt in each distribution's test container.
+
+To cut a release, from an up-to-date `main`:
+
+```sh
+git tag -s vX.Y.Z -m vX.Y.Z
+git push origin vX.Y.Z
+```
+
+## The release key
+
+A dedicated key signs the apt repository and `checksums.txt`:
+
+- an **ed25519 primary key** for certification only, kept offline. Its secret
+  lives in a Bitwarden secure note and nowhere else;
+- an **ed25519 signing subkey** that expires after 2 years. Only this
+  subkey's secret goes to GitHub.
+
+The README's fingerprint is the primary key's. apt checks signatures against
+the keyring hosts downloaded, so every change to the key below reaches hosts
+only once they download the keyring again.
+
+### Generating it
+
+On an offline machine, in a throwaway keyring:
+
+```sh
+export GNUPGHOME="$(mktemp -d)"
+gpg --batch --passphrase '' --quick-generate-key \
+  'reboot-orchestrator release key <EMAIL>' ed25519 cert never
+FPR=$(gpg --list-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
+gpg --batch --passphrase '' --quick-add-key "$FPR" ed25519 sign 2y
+
+gpg --armor --export-secret-keys "$FPR" >primary-secret.asc
+gpg --armor --export-secret-subkeys "$FPR" >signing-subkey-secret.asc
+echo "$FPR"
+```
+
+The keys have no passphrase: the workflow signs without a prompt, and the
+primary key's protection is the Bitwarden note.
+
+1. Store `primary-secret.asc`, the revocation certificate gpg wrote to
+   `$GNUPGHOME/openpgp-revocs.d/`, and the fingerprint in a Bitwarden secure
+   note.
+2. Put `signing-subkey-secret.asc` into the `release` environment's secret
+   `RELEASE_SIGNING_KEY` (below).
+3. Delete both files and `$GNUPGHOME`.
+
+### The `release` environment
+
+In the repository's settings, under *Environments*, create `release`:
+
+- **Deployment branches and tags:** selected branches and tags, with one tag
+  rule `v*`, so only release tags can use the key.
+- **Secret** `RELEASE_SIGNING_KEY`: the exported signing subkey,
+  `gpg --armor --export-secret-subkeys` output, never the primary key.
+- **Variable** `RELEASE_KEY_FINGERPRINT`: the primary key's fingerprint. gpg
+  picks the signing subkey from it, and the apt repository's keyring is
+  exported by it.
+
+### Renewing the signing subkey
+
+Well before the subkey expires (hosts must fetch the renewed keyring in time):
+
+```sh
+export GNUPGHOME="$(mktemp -d)"
+gpg --import primary-secret.asc          # from Bitwarden
+gpg --list-keys --with-subkey-fingerprints "$FPR"
+gpg --quick-set-expire "$FPR" 2y "$SUBKEY_FPR"
+gpg --armor --export-secret-keys "$FPR" >primary-secret.asc
+gpg --armor --export-secret-subkeys "$FPR" >signing-subkey-secret.asc
+```
+
+Replace the Bitwarden note's key with the new `primary-secret.asc`, and
+`RELEASE_SIGNING_KEY` with the new subkey export. The next release serves the
+renewed keyring; cut one if none is due. Hosts then download the keyring again
+(the `curl` step of the README's install); the fingerprint stays the same.
+
+### Rotating the signing subkey
+
+To replace the subkey, for instance when its secret may have leaked: import
+the primary key as above, then
+
+```sh
+gpg --batch --passphrase '' --quick-add-key "$FPR" ed25519 sign 2y
+gpg --edit-key "$FPR"        # key <n> of the old subkey, revkey, save
+gpg --armor --export-secret-keys "$FPR" >primary-secret.asc
+gpg --armor --export-secret-subkeys "$NEW_SUBKEY_FPR!" >signing-subkey-secret.asc
+```
+
+The `!` exports only the new subkey. Update the Bitwarden note and
+`RELEASE_SIGNING_KEY`, cut a release, and have hosts download the keyring
+again. The fingerprint stays the same.
+
+### Rotating the primary key
+
+If the primary key is lost or compromised, generate a new key as above,
+publish the old key's revocation certificate if it was compromised, replace
+the README's fingerprint, `RELEASE_SIGNING_KEY` and `RELEASE_KEY_FINGERPRINT`,
+and cut a release. Hosts must download the new keyring and check its new
+fingerprint against the README.
+
+## Publication
+
+The repository stays private, with no tag, Release or Pages site, until it
+is published. At publication, in this order:
+
+1. **Container jobs.** The `integration` jobs already run on arm64 runners
+   for the private repository; nothing to switch on.
+2. **Make the repository public.** The `e2e` job in `ci.yml` is gated on the
+   repository not being private, so it switches on by itself. Wait for it to
+   pass once on `main` before the first tag; expect its first runs to need
+   fixes.
+3. **Pages.** Under *Settings → Pages*, set the source to *GitHub Actions*.
+   Then edit the `github-pages` environment GitHub creates: its deployment
+   policy allows only the default branch, so add the tag rule `v*`, or the
+   `pages` job of a release cannot deploy.
+4. **The `release` environment**, with its tag rule, secret and variable, as
+   above. The key is generated then.
+5. **The fingerprint.** Replace `<FINGERPRINT>` in the README with the
+   primary key's fingerprint, and merge that.
+6. **The first tag.** Push a signed tag `v0.1.0`. Check the Release, then
+   install from the apt repository on a test host following the README.

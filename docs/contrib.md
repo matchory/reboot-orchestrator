@@ -1,0 +1,216 @@
+# Contrib
+
+Integrations ship as packages of their own, from the same repository and
+release as the core. Each depends on `reboot-orchestrator` and installs one
+hook into `/usr/lib/reboot-orchestrator/hooks/` and one helper into
+`/usr/libexec/reboot-orchestrator/`. As with any Debian package, installing
+it turns it on: installing `reboot-orchestrator-docker` is the decision to gate
+reboots on Docker. To turn one off, remove the package or
+[mask its hook](hooks.md#hook-files).
+
+Settings are environment variables in
+`/etc/reboot-orchestrator/contrib/<name>.env`, read through the hook's
+`EnvironmentFile=`. The packages ship no `.env` file; without one, the
+defaults below apply. A value that does not parse makes the hook fail (exit
+1). Each helper's `--help` lists its variables.
+
+| Package | Hook (precondition) | Settings file |
+|---|---|---|
+| `reboot-orchestrator-puppet` | `puppet.hook` | `puppet.env` |
+| `reboot-orchestrator-docker` | `docker.hook` | `docker.env` |
+| `reboot-orchestrator-prometheus` | `prometheus-alerts.hook` | `prometheus-alerts.env`, required |
+| `reboot-orchestrator-logged-in-users` | `logged-in-users.hook` | none |
+
+## reboot-orchestrator-puppet
+
+Holds the reboot while Puppet is running or its last run was not clean.
+
+- Exit 75 while `agent_catalog_run.lock` exists in
+  `/opt/puppetlabs/puppet/cache/state/` or `/var/cache/puppet/state/`.
+- Then reads the first `last_run_summary.yaml` it finds in
+  `/opt/puppetlabs/puppet/public/`, `/opt/puppetlabs/puppet/cache/state/`,
+  `/var/cache/puppet/public/` or `/var/cache/puppet/state/`. Exit 1 if there
+  is none, it does not parse, the run is older than `PUPPET_MAX_AGE`, or it
+  had failed resources, resources that failed to restart, or failed events.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PUPPET_MAX_AGE` | `2h` | Oldest acceptable last run, a systemd time span. |
+
+## reboot-orchestrator-docker
+
+Lets a running container opt its host out of reboots, by carrying a label:
+
+```sh
+docker run --label reboot-orchestrator.block=true …
+```
+
+Exit 1 while any running container matches, the reason naming them. A host
+without `dockerd` (`/usr/bin/dockerd` or `/usr/sbin/dockerd`) passes. With
+`dockerd` installed, the helper asks the Engine API on `/run/docker.sock`
+(no `docker` CLI needed); a missing socket, an error or no answer within 60
+seconds is exit 1.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DOCKER_BLOCK_LABEL` | `reboot-orchestrator.block=true` | Label that blocks, `key` or `key=value`. |
+
+## reboot-orchestrator-prometheus
+
+Defers the reboot while an alert about this host is firing. The helper runs
+the instant query
+
+```
+ALERTS{alertstate="firing",<PROMETHEUS_ALERT_SELECTOR>,alertname!~"<PROMETHEUS_ALERT_IGNORE>"}
+```
+
+against any Prometheus-compatible query API. Any result: exit 75, the reason
+naming the alerts. A query error, a status other than 200, or no answer within
+30 seconds: exit 1, since firing alerts could not be ruled out.
+
+The hook runs only once `/etc/reboot-orchestrator/contrib/prometheus-alerts.env`
+exists; until then `run --dry-run` lists it as skipped.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PROMETHEUS_URL` | required | Base URL, `http` or `https`. `user:password@` in it is sent as basic auth. |
+| `PROMETHEUS_ALERT_SELECTOR` | required | One or more label matchers that pick this host's alerts. `%H` is replaced by the host name. |
+| `PROMETHEUS_ALERT_IGNORE` | `RebootOrchestrator.*` | Regular expression of alert names to ignore. |
+
+```sh
+# /etc/reboot-orchestrator/contrib/prometheus-alerts.env, mode 0600
+PROMETHEUS_URL=https://reboots:secret@prometheus.example.com
+PROMETHEUS_ALERT_SELECTOR=instance=~"%H(:[0-9]+)?"
+```
+
+The file can hold credentials, so make it readable by root only
+(`chmod 0600`). Reasons and errors name the server only as
+scheme://host/path, never with credentials.
+
+`%H` is substituted as it is, the host name as the kernel reports it. In a
+regular-expression matcher (`=~`) the dots in a name such as `web-1.example.com`
+match any character, and an unanchored pattern such as `%H.*` also matches
+`web-10`: anchor what follows `%H`, as above.
+
+An empty selector is an error rather than "every alert", which would let any
+alert in the fleet hold every host.
+
+**Filter out the alerts the reboot itself causes.** The selector must not
+match the alerts a reboot raises (the host down, its services restarting,
+scrape failures), or every reboot leaves alerts that block the next host. The
+default ignore list covers only this project's own alerts; that alone is not
+enough. kured gives its users the same warning.
+
+## reboot-orchestrator-logged-in-users
+
+Defers the reboot (exit 75) while anyone is logged in: a logind session of
+class `user` that is not closing and has a TTY or a remote host. Each such
+attempt also sends a `wall` message telling the users a reboot waits for them
+to log out. Exit 1 if logind cannot be queried. No settings.
+
+To let the reboot proceed anyway, until it happens:
+
+```sh
+sudo touch /run/reboot-orchestrator/allow-logged-in-users
+```
+
+The file is in `/run`, so the override ends with the reboot.
+
+The native alternative, on systemd 262 and newer, is `pam_systemd`'s
+`inhibit=` option: each login then holds a shutdown inhibitor, which the run
+honours like any other. See pam_systemd(8).
+
+## Alert rules
+
+[`contrib/prometheus/reboot-orchestrator.rules.yml`](../contrib/prometheus/reboot-orchestrator.rules.yml)
+holds generic alerts on the [metrics](operations.md#metrics); the expressions
+and thresholds in it are defaults to copy and change:
+
+| Alert | Fires when |
+|---|---|
+| `RebootOrchestratorRebootOverdue` | A reboot has been required for too long. |
+| `RebootOrchestratorUnsuccessfulRuns` | Several runs in a row ended `blocked` or `failed`. |
+| `RebootOrchestratorHostDidNotReturnHealthy` | A reboot started and no health check has passed since, or the last one failed. |
+| `RebootOrchestratorPaused` | A host has stayed paused. |
+| `RebootOrchestratorMetricsStale` | `reboot-orchestrator-status.prom` has not been rewritten for too long, usually an invalid configuration. |
+
+Load the file like any rules file, for example in `prometheus.yml`:
+
+```yaml
+rule_files:
+  - /etc/prometheus/rules/reboot-orchestrator.rules.yml
+```
+
+or with `vmalert -rule=…`. `RebootOrchestratorMetricsStale` reads
+`node_textfile_mtime_seconds`, which node_exporter's textfile collector
+exports. Tests for the rules are beside them, for
+`promtool test rules reboot-orchestrator.rules.test.yml`; run them again after
+a change.
+
+## Pending security updates
+
+There is no apt collector here: Debian's and Ubuntu's
+`prometheus-node-exporter-collectors` package already exports
+`apt_upgrades_pending{origin}`. Pending security updates are
+
+```
+apt_upgrades_pending{origin=~".*-security.*"}
+```
+
+## Example drain hooks
+
+[`contrib/examples/`](../contrib/examples/) holds drain hooks to copy and
+adapt; they are not packaged. Install the script as
+`/usr/local/libexec/<name>.sh` (executable), the hook into
+`/etc/reboot-orchestrator/hooks/`, and the settings into
+`/etc/reboot-orchestrator/contrib/<name>.env`.
+
+### swarm-auto-drain
+
+Drains a Docker Swarm node through a
+[swarm-auto-drain](https://github.com/matchory/swarm-auto-drain) coordinator.
+Needs curl.
+
+| Variable | Meaning |
+|---|---|
+| `SWARM_AUTO_DRAIN_URL` | The coordinator's base URL. Required. |
+
+Drain is `POST /acquire`: 200 is drained; 409 (no free slot) and 503 (manager
+quorum would break) exit 75; anything else exits 1. Restore is
+`POST /release`, which acts only if this node holds a slot, so a node drained
+by hand stays drained.
+
+### elasticsearch
+
+Drains one Elasticsearch node. Needs curl and jq.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ES_URL` | required | This node's URL. May hold `user:password@`. |
+| `REQUIRE_REPLICAS` | `1` | `1`: defer while an index has no replica. `0`: skip that check. |
+| `ES_NODE_NAME` | the host name | This node's name in the cluster. |
+| `ES_POLL_INTERVAL` | `5` | Seconds between checks that the node has rejoined. |
+| `ES_REJOIN_TIMEOUT` | `300` | Seconds to wait for the node to rejoin. |
+
+The URL, credentials included, reaches curl on its standard input, never on
+its command line, and messages name only scheme://host. Give the settings
+file mode 0600 when it holds credentials.
+
+Drain defers (75) unless the cluster is green with no shards moving and,
+unless `REQUIRE_REPLICAS=0`, every index has a replica. It then sets
+`cluster.routing.allocation.enable` to `primaries` and flushes. Restore waits
+for the node to rejoin, resets allocation and waits for the cluster to reach
+yellow.
+
+The hook keeps one marker, `allocation-set-by-drain` in its state directory,
+meaning "this hook restricted allocation":
+
+- If allocation is already restricted when the drain starts and there is no
+  marker, the restriction is an operator's: the drain leaves it alone, and so
+  does the restore.
+- Restore resets allocation only when the marker exists, then removes it.
+  An operator's change to allocation made while the marker exists is reset
+  too.
+
+Give the cluster's nodes one fleet lock group with one slot, so a second node
+cannot drain while the first still recovers.
