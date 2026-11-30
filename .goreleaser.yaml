@@ -37,6 +37,10 @@ builds:
     id: storage
     main: ./contrib/storage
     binary: storage
+  - <<: *build
+    id: alertmanager-silence
+    main: ./contrib/alertmanager-silence
+    binary: alertmanager-silence
 
 archives:
   - formats: [tar.gz]
@@ -176,6 +180,21 @@ nfpms:
           mode: 0644
       - src: LICENSE
         dst: /usr/share/doc/reboot-orchestrator-storage/copyright
+        file_info:
+          mode: 0644
+
+  - <<: *contrib
+    id: alertmanager-silence
+    ids: [alertmanager-silence]
+    package_name: reboot-orchestrator-alertmanager-silence
+    description: "Reboot drain: silence the host's alerts in Alertmanager during the reboot"
+    contents:
+      - src: contrib/alertmanager-silence/alertmanager-silence.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/alertmanager-silence.hook
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/doc/reboot-orchestrator-alertmanager-silence/copyright
         file_info:
           mode: 0644
 

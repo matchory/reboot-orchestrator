@@ -1,0 +1,7 @@
+[Hook]
+Description=Silence this host's alerts during the reboot
+Phase=drain
+ExecStart=/usr/libexec/reboot-orchestrator/alertmanager-silence drain
+ExecRestore=/usr/libexec/reboot-orchestrator/alertmanager-silence restore
+ConditionPathExists=/etc/reboot-orchestrator/contrib/alertmanager-silence.env
+EnvironmentFile=/etc/reboot-orchestrator/contrib/alertmanager-silence.env
