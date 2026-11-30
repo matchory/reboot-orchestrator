@@ -1,0 +1,72 @@
+---
+import FeatureCard from "./FeatureCard.astro";
+import {repoUrl} from "../lib/navigation";
+import {withBase} from "../lib/paths";
+
+interface Props {
+    title: string;
+    description: string;
+}
+
+const {title, description} = Astro.props;
+
+const quickStart = `sudo apt install reboot-orchestrator reboot-orchestrator-dpkg
+sudo rebootctl run --dry-run
+sudo systemctl enable --now reboot-orchestrator.timer`;
+
+const secondaryButtonClass =
+    "inline-flex items-center rounded-lg border px-5 py-2.5 text-sm font-medium text-foreground hover:bg-accent transition-colors";
+---
+<section class="flex flex-col items-center justify-center py-20 px-6 sm:px-8 gap-12 text-center" data-pagefind-ignore>
+    <header class="flex flex-col items-center">
+        <img src={withBase("/favicon.svg")} alt="" class="size-14 mb-6" />
+        <h1 class="text-3xl font-semibold tracking-tight mb-3">{title}</h1>
+        <p class="text-lg text-muted-foreground max-w-xl leading-relaxed">{description}</p>
+        <p class="mt-3 text-base text-muted-foreground max-w-xl leading-relaxed">
+            Kured for plain systemd hosts. It reboots a host that needs it inside your maintenance window, after
+            your checks pass and your services are drained, one host at a time, and checks the host came back healthy.
+        </p>
+    </header>
+
+    <div class="w-full max-w-2xl text-left">
+        <pre class="rounded-lg p-4 overflow-x-auto text-sm leading-relaxed border bg-code-background text-code-foreground"><code>{quickStart}</code></pre>
+        <p class="mt-2 text-sm text-muted-foreground">
+            Installing changes nothing; enabling the timer turns reboots on. Add the apt repository first, as
+            <a class="text-link hover:underline" href={withBase("/guides/install-and-upgrade")}>Install and upgrade</a> shows.
+        </p>
+    </div>
+
+    <ul class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl text-left">
+        <FeatureCard href={withBase("/getting-started")} icon="🚀" title="Try it on one host">
+            Install it on a test host, add a check, and watch it reboot the host and confirm it came back.
+        </FeatureCard>
+        <FeatureCard href={withBase("/cookbook/faq")} icon="🍳" title="Find your case in the cookbook">
+            Backups, databases, Elasticsearch, RabbitMQ, Nomad, Ceph, Patroni, etcd, Kafka: a tested hook for each.
+        </FeatureCard>
+        <FeatureCard href={withBase("/guides/write-a-hook")} icon="🧩" title="Write a hook in any language">
+            Exit 0, 75 or 1; try it with rebootctl test-hook before a real reboot.
+        </FeatureCard>
+        <FeatureCard href={withBase("/explanation/how-a-run-works")} icon="🔒" title="Know what it guarantees">
+            The gates a run passes, how drains are undone, and why a failed host holds the fleet lock.
+        </FeatureCard>
+    </ul>
+
+    <footer class="flex flex-wrap justify-center gap-3">
+        <a
+            href={withBase("/getting-started")}
+            class="inline-flex items-center rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+        >
+            Get started
+        </a>
+        <a
+            href={repoUrl}
+            target="_blank"
+            rel="noopener"
+            class={secondaryButtonClass}
+            aria-label="GitHub (opens in new tab)"
+        >
+            GitHub
+        </a>
+    </footer>
+
+</section>
