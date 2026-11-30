@@ -200,6 +200,11 @@ So a restore must:
   drained (an operator drained the node by hand) records that in
   `$STATE_DIRECTORY`, and its restore leaves it drained.
 
+[`contrib/examples/skeleton.sh`](../contrib/examples/skeleton.sh) and
+[`skeleton.py`](../contrib/examples/skeleton.py) (standard library only) are
+complete drain hooks that do all of this, to copy and fill in with your
+service's commands.
+
 **Stops.** All stop units, from stop hooks and from the stop target, are
 stopped together in one systemd transaction, so systemd orders them by the
 units' own `After=`, as at shutdown. An order that matters must therefore be

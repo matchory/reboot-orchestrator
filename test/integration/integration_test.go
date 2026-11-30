@@ -475,3 +475,27 @@ ExecRestore=/bin/sh -c 'touch "$STATE_DIRECTORY/restored-$REBOOT_ORCHESTRATOR_RE
 		t.Fatalf("failed units: %s", out)
 	}
 }
+
+// The images have no Python; skeleton.py runs in the unit tests.
+func TestSkeletonsThroughTestHook(t *testing.T) {
+	writeFile(t, "/tmp/skeleton-svc/service", `#!/bin/sh
+d=$(dirname "$0")
+case $1 in
+is-drained) [ -e "$d/drained" ] ;;
+is-up) true ;;
+drain) touch "$d/drained" ;;
+undrain) rm -f "$d/drained" ;;
+esac
+`)
+	sh(t, "chmod 755 /tmp/skeleton-svc/service && install -D -m 0755 /examples/skeleton.sh /usr/local/libexec/skeleton")
+	writeFile(t, "/etc/reboot-orchestrator/contrib/skeleton.env", "SKELETON_SERVICE=/tmp/skeleton-svc/service\nSKELETON_POLL=1\n")
+	sh(t, "install -m 0644 /examples/skeleton.hook /etc/reboot-orchestrator/hooks/skeleton.hook")
+	t.Cleanup(func() {
+		os.Remove("/etc/reboot-orchestrator/hooks/skeleton.hook")
+		os.RemoveAll("/var/lib/reboot-orchestrator/hooks/skeleton.hook")
+	})
+	sh(t, "rebootctl test-hook skeleton.hook")
+	sh(t, "test -e /tmp/skeleton-svc/drained")
+	sh(t, "rebootctl test-hook skeleton.hook --restore --after-boot")
+	sh(t, "test ! -e /tmp/skeleton-svc/drained")
+}

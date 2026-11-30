@@ -7,7 +7,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 distros=${*:-debian12 debian13 ubuntu2404 ubuntu2604}
-package_tests='^(TestInstallLeavesTimerDisabled|TestGeneratorDropinPresent|TestTimerEnableShowsNextElapse|TestVerifyCleanInstall|TestRestoreAndHealthCheckDoNotDelayBoot|TestReinstallKeepsOperatorState|TestRemoveRefusedWhileRunInProgress|TestRemoveCleansUp|TestReinstallAfterRemoveRestoresState|TestContribHooksInstalled|TestContribDryRunListsHooks|TestVerifyWithContrib)$'
+package_tests='^(TestInstallLeavesTimerDisabled|TestGeneratorDropinPresent|TestTimerEnableShowsNextElapse|TestVerifyCleanInstall|TestRestoreAndHealthCheckDoNotDelayBoot|TestReinstallKeepsOperatorState|TestRemoveRefusedWhileRunInProgress|TestRemoveCleansUp|TestReinstallAfterRemoveRestoresState|TestContribHooksInstalled|TestContribDryRunListsHooks|TestVerifyWithContrib|TestCommandIsRebootctl)$'
 arch=$(docker version --format '{{.Server.Arch}}')
 out=$(mktemp -d)
 ct=
@@ -59,6 +59,7 @@ for d in $distros; do
 	docker cp "$out/rebootctl" "$ct:/usr/bin/rebootctl"
 	docker exec "$ct" mkdir -p /usr/libexec/reboot-orchestrator
 	docker cp "$out/logged-in-users" "$ct:/usr/libexec/reboot-orchestrator/logged-in-users"
+	docker cp contrib/examples "$ct:/examples"
 	docker cp "$out/integration.test" "$ct:/integration.test"
 	docker exec "$ct" /integration.test -test.v -test.timeout 5m -test.skip "$package_tests"
 	docker rm -f "$ct" >/dev/null

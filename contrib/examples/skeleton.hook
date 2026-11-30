@@ -1,0 +1,9 @@
+# Install skeleton.sh or skeleton.py as /usr/local/libexec/skeleton
+# (executable), this file into /etc/reboot-orchestrator/hooks/ under your
+# service's name, and try it with `rebootctl test-hook <name>.hook`.
+[Hook]
+Description=Drain the example service
+Phase=drain
+ExecStart=/usr/local/libexec/skeleton drain
+ExecRestore=/usr/local/libexec/skeleton restore
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/skeleton.env

@@ -315,7 +315,8 @@ apt_upgrades_pending{origin=~".*-security.*"}
 ## Example drain hooks
 
 [`contrib/examples/`](../contrib/examples/) holds drain hooks to copy and
-adapt; they are not packaged. Install the script as
+adapt; they are not packaged. `skeleton.sh` and `skeleton.py` are templates
+for a hook of your own ([Writing hooks](hooks.md)). Install the script as
 `/usr/local/libexec/<name>.sh` (executable), the hook into
 `/etc/reboot-orchestrator/hooks/`, and the settings into
 `/etc/reboot-orchestrator/contrib/<name>.env`.
