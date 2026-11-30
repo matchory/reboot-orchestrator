@@ -182,3 +182,17 @@ func TestMissingStatusFails(t *testing.T) {
 		t.Fatalf("code %d", code)
 	}
 }
+
+func TestAptStartingDuringCheckDefers(t *testing.T) {
+	root := dpkgRoot(t, "Package: e\nStatus: install ok half-configured\n")
+	calls := 0
+	active := func(context.Context, []string) ([]string, error) {
+		calls++
+		if calls == 1 {
+			return nil, nil
+		}
+		return []string{"apt-daily-upgrade.service"}, nil
+	}
+	code, reason := check(t.Context(), root, active)
+	want(t, code, reason, 75, "apt-daily-upgrade.service is running")
+}

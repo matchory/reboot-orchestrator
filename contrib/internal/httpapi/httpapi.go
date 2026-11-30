@@ -26,9 +26,7 @@ func ParseURL(name, raw string) (*url.URL, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		if u, err = parseRawUserinfo(raw); err != nil {
-			return nil, errors.New(name + ": not a valid URL")
-		}
+		return nil, errors.New(name + ": not a valid URL")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		// Without an http(s) scheme the "scheme" may be a username.
@@ -36,28 +34,6 @@ func ParseURL(name, raw string) (*url.URL, error) {
 	}
 	if u.Host == "" {
 		return nil, fmt.Errorf("%s: want an http or https URL with a host, got %s", name, Endpoint(u))
-	}
-	return u, nil
-}
-
-// parseRawUserinfo reads a URL whose password holds characters url.Parse
-// refuses unescaped, such as a quote or a backslash. The user info ends at
-// the last @ before the host.
-func parseRawUserinfo(raw string) (*url.URL, error) {
-	scheme, rest, ok := strings.Cut(raw, "://")
-	at := strings.LastIndex(rest, "@")
-	if !ok || at < 0 {
-		return nil, errors.New("no user info")
-	}
-	u, err := url.Parse(scheme + "://" + rest[at+1:])
-	if err != nil {
-		return nil, err
-	}
-	user, pw, hasPW := strings.Cut(rest[:at], ":")
-	if hasPW {
-		u.User = url.UserPassword(user, pw)
-	} else {
-		u.User = url.User(user)
 	}
 	return u, nil
 }

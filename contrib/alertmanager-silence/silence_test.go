@@ -22,7 +22,8 @@ type fakeAM struct {
 	deleted []string
 	state   string // of the silence GET returns; "" answers 404
 	fail    int    // answer every request with this status
-	delFail int    // answer DELETE with this status (Alertmanager 0.25 answers 500 for a silence it no longer has)
+	got     []string
+	delFail int // answer DELETE with this status (Alertmanager 0.25 answers 500 for a silence it no longer has)
 }
 
 func (f *fakeAM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -41,19 +42,21 @@ func (f *fakeAM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.posts = append(f.posts, s)
 		json.NewEncoder(w).Encode(map[string]string{"silenceID": "new-id"})
-	case r.Method == http.MethodGet && r.URL.Path == "/am/api/v2/silence/old-id":
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/am/api/v2/silence/"):
+		id := strings.TrimPrefix(r.URL.Path, "/am/api/v2/silence/")
+		f.got = append(f.got, id)
 		if f.state == "" {
 			http.NotFound(w, r)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{
-			"id": "old-id", "status": map[string]string{"state": f.state},
+			"id": id, "status": map[string]string{"state": f.state},
 			"matchers": []Matcher{{"instance", "web-1", false, true}},
 			"startsAt": now.Add(-time.Hour), "endsAt": now.Add(time.Hour),
 			"createdBy": "reboot-orchestrator", "comment": "reboot of web-1",
 		})
-	case r.Method == http.MethodDelete && r.URL.Path == "/am/api/v2/silence/old-id":
-		f.deleted = append(f.deleted, "old-id")
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/am/api/v2/silence/"):
+		f.deleted = append(f.deleted, strings.TrimPrefix(r.URL.Path, "/am/api/v2/silence/"))
 		if f.delFail != 0 {
 			w.WriteHeader(f.delFail)
 			return
@@ -255,5 +258,26 @@ func TestRestoreAbortedDeleteErrorOnActiveSilenceFails(t *testing.T) {
 	want(t, code, reason, 1)
 	if readID(dir) != "old-id" {
 		t.Fatal("id dropped while the silence is still active")
+	}
+}
+
+func TestDrainUnrecordedSilenceIsRemoved(t *testing.T) {
+	f, srv := newAM(t)
+	missing := filepath.Join(t.TempDir(), "gone")
+	code, reason := drain(t.Context(), testSettings(t, srv, f), missing, now)
+	want(t, code, reason, 1)
+	if len(f.deleted) != 1 || f.deleted[0] != "new-id" {
+		t.Fatalf("deleted %v", f.deleted)
+	}
+}
+
+func TestSilenceIDEscapedOnce(t *testing.T) {
+	f, srv := newAM(t)
+	dir := t.TempDir()
+	writeID(t, dir, "a b%")
+	code, reason := restore(t.Context(), testSettings(t, srv, f), dir, "aborted", now)
+	want(t, code, reason, 0)
+	if len(f.got) != 1 || f.got[0] != "a b%" || len(f.deleted) != 1 || f.deleted[0] != "a b%" {
+		t.Fatalf("got %q deleted %q", f.got, f.deleted)
 	}
 }

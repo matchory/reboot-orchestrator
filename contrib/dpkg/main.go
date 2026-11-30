@@ -1,5 +1,5 @@
-// Command package-manager is a precondition hook: no package manager is
-// running or left unfinished.
+// Command dpkg is a precondition hook: dpkg is not running and left
+// nothing unfinished.
 package main
 
 import (
@@ -15,7 +15,7 @@ import (
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprint(flag.CommandLine.Output(), `Usage: package-manager
+		fmt.Fprint(flag.CommandLine.Output(), `Usage: dpkg
 
 Exits 75 while dpkg holds its lock or apt-daily-upgrade.service runs, 1 when
 dpkg was interrupted or left a package unfinished, 0 otherwise.

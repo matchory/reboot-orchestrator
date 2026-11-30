@@ -36,6 +36,7 @@ func runES(t *testing.T, mode, state string, env ...string) result {
 type fakeES struct {
 	health, indices, nodes, allocation, transient string
 	waited                                        string
+	waitedStatus                                  int
 	flushStatus                                   int
 
 	mu    sync.Mutex
@@ -57,6 +58,9 @@ func (f *fakeES) handler(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/_cluster/health" && r.URL.Query().Get("wait_for_status") != "":
 		f.calls = append(f.calls, call+" wait_for_status="+r.URL.Query().Get("wait_for_status"))
+		if f.waitedStatus != 0 {
+			w.WriteHeader(f.waitedStatus)
+		}
 		fmt.Fprint(w, f.waited)
 	case r.URL.Path == "/_cluster/health":
 		fmt.Fprint(w, f.health)
@@ -282,16 +286,40 @@ func TestESFailedDrainOwnsItsRestriction(t *testing.T) {
 	}
 }
 
-func TestESTransientSettingWins(t *testing.T) {
+func TestESTransientAllBlocks(t *testing.T) {
 	f := newFakeES()
 	f.allocation = `{"cluster.routing.allocation.enable":"none"}`
 	f.transient = `{"cluster.routing.allocation.enable":"all"}`
 	state := t.TempDir()
+	res := runES(t, "drain", state, esEnv(f.serve(t).URL)...)
+	if res.code != 1 || !strings.Contains(res.reason, "transient") {
+		t.Fatalf("exit %d: %s", res.code, res.reason)
+	}
+	if hasMarker(state) || len(puts(f.calls)) != 0 {
+		t.Errorf("marker %v, calls %q", hasMarker(state), f.calls)
+	}
+}
+
+func TestESTransientRestrictionIsLeftAlone(t *testing.T) {
+	f := newFakeES()
+	f.transient = `{"cluster.routing.allocation.enable":"none"}`
+	state := t.TempDir()
 	if res := runES(t, "drain", state, esEnv(f.serve(t).URL)...); res.code != 0 {
 		t.Fatalf("exit %d: %s", res.code, res.reason)
 	}
-	if !hasMarker(state) || len(puts(f.calls)) != 1 {
+	if hasMarker(state) || len(puts(f.calls)) != 0 {
 		t.Errorf("marker %v, calls %q", hasMarker(state), f.calls)
+	}
+}
+
+func TestESRestoreYellowTimeoutIs408(t *testing.T) {
+	f := newFakeES()
+	f.waited, f.waitedStatus = `{"status":"red","timed_out":true}`, 408
+	state := t.TempDir()
+	setMarker(t, state)
+	res := runES(t, "restore", state, esEnv(f.serve(t).URL)...)
+	if res.code != 1 || res.reason != "cluster did not reach yellow within 5 minutes" {
+		t.Fatalf("exit %d: %q", res.code, res.reason)
 	}
 }
 
@@ -326,10 +354,9 @@ func TestESPasswordWithQuoteAndBackslash(t *testing.T) {
 		fmt.Fprint(w, `{"status":"yellow"}`)
 	}))
 	defer srv.Close()
-	const pw = `p"a\ss`
-	url := strings.Replace(srv.URL, "http://", "http://user:"+pw+"@", 1)
+	url := strings.Replace(srv.URL, "http://", "http://user:p%22a%5Css@", 1)
 	runES(t, "drain", t.TempDir(), esEnv(url)...)
-	if user != "user" || pass != pw {
+	if user != "user" || pass != `p"a\ss` {
 		t.Errorf("server saw %q:%q", user, pass)
 	}
 }

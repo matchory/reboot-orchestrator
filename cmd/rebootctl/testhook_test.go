@@ -181,3 +181,15 @@ func TestTestHookRestoreNeedsDrain(t *testing.T) {
 		t.Fatalf("exit %d: %q", code, e.stderr.String())
 	}
 }
+
+func TestTestHookFailedDrainHintsRestore(t *testing.T) {
+	for _, code := range []int{75, 3} {
+		e := newTenv(t)
+		e.hook("d.hook", thDrain)
+		e.reasonOn(hook.TransientUnitName(hook.Drain, "start", "d.hook"), code, "half done")
+		e.do("test-hook", "d.hook")
+		if !strings.Contains(e.stdout.String(), "the drain may have done part of its work; undo it with: rebootctl test-hook d.hook --restore") {
+			t.Fatalf("exit %d: stdout %q", code, e.stdout.String())
+		}
+	}
+}

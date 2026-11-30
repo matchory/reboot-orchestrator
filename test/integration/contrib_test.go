@@ -27,7 +27,7 @@ func TestLoggedInUsersNoSessions(t *testing.T) {
 // installed beside the core one.
 
 func TestContribHooksInstalled(t *testing.T) {
-	for _, n := range []string{"puppet", "docker", "prometheus-alerts", "logged-in-users", "package-manager", "storage", "alertmanager-silence", "rabbitmq", "elasticsearch"} {
+	for _, n := range []string{"puppet", "docker", "prometheus-alerts", "logged-in-users", "dpkg", "storage", "alertmanager-silence", "rabbitmq", "elasticsearch"} {
 		sh(t, "test -f /usr/lib/reboot-orchestrator/hooks/"+n+".hook")
 		sh(t, "test -x /usr/libexec/reboot-orchestrator/"+n)
 	}
@@ -49,7 +49,7 @@ func TestContribDryRunListsHooks(t *testing.T) {
 		"  skipped: rabbitmq-drain.hook (ConditionPathExists=/usr/sbin/rabbitmq-upgrade)",
 		"  skipped: alertmanager-silence.hook (ConditionPathExists=/etc/reboot-orchestrator/contrib/alertmanager-silence.env)",
 		"  storage.hook — No RAID or ZFS rebuild is running and nothing is degraded",
-		"  package-manager.hook — No package manager is running or left unfinished",
+		"  dpkg.hook — dpkg is not running and left nothing unfinished",
 		"  skipped: prometheus-alerts.hook (ConditionPathExists=/etc/reboot-orchestrator/contrib/prometheus-alerts.env)",
 	} {
 		if !strings.Contains(out, want) {

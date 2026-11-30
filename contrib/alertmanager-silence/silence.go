@@ -62,6 +62,10 @@ func drain(ctx context.Context, s settings, stateDir string, now time.Time) (int
 		return code, reason
 	}
 	if err := os.WriteFile(filepath.Join(stateDir, idFile), []byte(id+"\n"), 0o644); err != nil {
+		// Without its ID no restore could end the silence: end it now.
+		if _, derr := s.api().Do(ctx, http.MethodDelete, "/api/v2/silence/"+id, nil, nil, nil); derr != nil {
+			return hookexit.Fail, "recording the silence: " + err.Error() + "; expiring it: " + derr.Error()
+		}
 		return hookexit.Fail, "recording the silence: " + err.Error()
 	}
 	return hookexit.Pass, ""
@@ -97,7 +101,7 @@ func restore(ctx context.Context, s settings, stateDir, restoreCtx string, now t
 	if restoreCtx == "aborted" {
 		// Asked first: Alertmanager 0.25 answers a DELETE of a silence it
 		// has dropped with 500, which would fail this restore for good.
-		status, err := s.api().Do(ctx, http.MethodDelete, "/api/v2/silence/"+url.PathEscape(id), nil, nil, nil)
+		status, err := s.api().Do(ctx, http.MethodDelete, "/api/v2/silence/"+id, nil, nil, nil)
 		if err != nil {
 			return fail(err)
 		}
@@ -121,7 +125,7 @@ func restore(ctx context.Context, s settings, stateDir, restoreCtx string, now t
 // get reads silence id; gone is true when Alertmanager no longer has it or
 // it has expired.
 func get(ctx context.Context, s settings, id string) (cur silence, gone bool, code int, reason string) {
-	status, err := s.api().Do(ctx, http.MethodGet, "/api/v2/silence/"+url.PathEscape(id), nil, nil, &cur)
+	status, err := s.api().Do(ctx, http.MethodGet, "/api/v2/silence/"+id, nil, nil, &cur)
 	if err != nil {
 		code, reason = fail(err)
 		return cur, false, code, reason

@@ -29,3 +29,13 @@ func TestParseMatchers(t *testing.T) {
 		}
 	}
 }
+
+func TestHostQuotedInRegexMatchers(t *testing.T) {
+	got, err := parseMatchers(`instance=~"%H(:[0-9]+)?",host="%H",x!~"%H"`, "db1.prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Value != `db1\.prod(:[0-9]+)?` || got[1].Value != "db1.prod" || got[2].Value != `db1\.prod` {
+		t.Fatalf("got %+v", got)
+	}
+}

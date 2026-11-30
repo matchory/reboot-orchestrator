@@ -118,9 +118,19 @@ func cmdTestHook(ctx context.Context, env *cliEnv, args []string) int {
 		return 0
 	case res.Temporary:
 		fmt.Fprintln(env.Stdout, "temporary failure: "+res.Reason)
+		hintPartialDrain(env, *h, restore)
 		return hookexec.ExitTemporary
 	default:
 		fmt.Fprintln(env.Stdout, "failure: "+res.Reason)
+		hintPartialDrain(env, *h, restore)
 		return 1
+	}
+}
+
+// hintPartialDrain points at the restore a run would have run after a drain
+// that did not pass; test-hook leaves it to the operator.
+func hintPartialDrain(env *cliEnv, h hook.Hook, restore bool) {
+	if h.Phase == hook.Drain && !restore {
+		fmt.Fprintf(env.Stdout, "the drain may have done part of its work; undo it with: rebootctl test-hook %s --restore\n", h.Name)
 	}
 }

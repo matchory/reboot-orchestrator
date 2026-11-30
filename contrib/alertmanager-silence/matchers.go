@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -16,9 +17,10 @@ type Matcher struct {
 }
 
 // parseMatchers reads label matchers as PromQL writes them, separated by
-// commas: instance=~"%H.*",job="node". %H becomes host first.
+// commas: instance=~"%H(:[0-9]+)?",job="node". %H in a value becomes host,
+// quoted in a regular expression so its dots match only dots.
 func parseMatchers(s, host string) ([]Matcher, error) {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "%H", host))
+	s = strings.TrimSpace(s)
 	if s == "" {
 		return nil, errors.New("no matchers")
 	}
@@ -55,7 +57,11 @@ func parseMatchers(s, host string) ([]Matcher, error) {
 		if err != nil {
 			return nil, fmt.Errorf("matcher %s: %v", m.Name, err)
 		}
-		m.Value = v
+		h := host
+		if m.IsRegex {
+			h = regexp.QuoteMeta(host)
+		}
+		m.Value = strings.ReplaceAll(v, "%H", h)
 		ms = append(ms, m)
 		s = strings.TrimLeft(s[end+1:], " \t")
 		if s == "" {

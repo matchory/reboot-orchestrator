@@ -23,6 +23,23 @@ const upgradeService = "apt-daily-upgrade.service"
 // activating.
 func check(ctx context.Context, root string, active func(context.Context, []string) ([]string, error)) (int, string) {
 	dir := filepath.Join(root, "var/lib/dpkg")
+	if code, reason := busy(ctx, dir, active); code != hookexit.Pass {
+		return code, reason
+	}
+	code, reason := finished(dir)
+	if code == hookexit.Pass {
+		return code, reason
+	}
+	// An apt run that started after the first look leaves the same traces
+	// as an interrupted one: look again before blaming dpkg.
+	if c, r := busy(ctx, dir, active); c != hookexit.Pass {
+		return c, r
+	}
+	return code, reason
+}
+
+// busy is TempFail while dpkg holds a lock or unattended-upgrades runs.
+func busy(ctx context.Context, dir string, active func(context.Context, []string) ([]string, error)) (int, string) {
 	for _, name := range lockFiles {
 		held, err := lockHeld(filepath.Join(dir, name))
 		if err != nil {
@@ -39,7 +56,11 @@ func check(ctx context.Context, root string, active func(context.Context, []stri
 	if len(units) > 0 {
 		return hookexit.TempFail, units[0] + " is running"
 	}
+	return hookexit.Pass, ""
+}
 
+// finished is Fail while dpkg's state shows an interrupted or unfinished run.
+func finished(dir string) (int, string) {
 	updates, err := os.ReadDir(filepath.Join(dir, "updates"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return hookexit.Fail, "dpkg updates: " + err.Error()

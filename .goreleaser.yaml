@@ -30,9 +30,9 @@ builds:
     main: ./contrib/logged-in-users
     binary: logged-in-users
   - <<: *build
-    id: package-manager
-    main: ./contrib/package-manager
-    binary: package-manager
+    id: dpkg
+    main: ./contrib/dpkg
+    binary: dpkg
   - <<: *build
     id: storage
     main: ./contrib/storage
@@ -162,17 +162,17 @@ nfpms:
           mode: 0644
 
   - <<: *contrib
-    id: package-manager
-    ids: [package-manager]
-    package_name: reboot-orchestrator-package-manager
-    description: "Reboot precondition: no package manager is running or left unfinished"
+    id: dpkg
+    ids: [dpkg]
+    package_name: reboot-orchestrator-dpkg
+    description: "Reboot precondition: dpkg is not running and left nothing unfinished"
     contents:
-      - src: contrib/package-manager/package-manager.hook
-        dst: /usr/lib/reboot-orchestrator/hooks/package-manager.hook
+      - src: contrib/dpkg/dpkg.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/dpkg.hook
         file_info:
           mode: 0644
       - src: LICENSE
-        dst: /usr/share/doc/reboot-orchestrator-package-manager/copyright
+        dst: /usr/share/doc/reboot-orchestrator-dpkg/copyright
         file_info:
           mode: 0644
 

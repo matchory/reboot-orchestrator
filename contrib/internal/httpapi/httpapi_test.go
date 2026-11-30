@@ -86,21 +86,20 @@ func TestDoUnreadableAnswer(t *testing.T) {
 	}
 }
 
-func TestParseURLRawUserinfo(t *testing.T) {
-	u, err := ParseURL("X_URL", `https://user:p"a\s@s:w@es:9200/p`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pw, _ := u.User.Password()
-	if u.User.Username() != "user" || pw != `p"a\s@s:w` || u.Host != "es:9200" || u.Path != "/p" {
-		t.Fatalf("got %q %q %q %q", u.User.Username(), pw, u.Host, u.Path)
+func TestParseURLRejectsUnescapedQuote(t *testing.T) {
+	_, err := ParseURL("X_URL", `https://user:p"a\s@es:9200/p`)
+	if err == nil || err.Error() != "X_URL: not a valid URL" {
+		t.Fatalf("err %v", err)
 	}
 }
 
-func TestParseURLRawUserinfoErrorHidesIt(t *testing.T) {
-	_, err := ParseURL("X_URL", "http://u:secret\"@bad host/")
-	if err == nil || strings.Contains(err.Error(), "secret") {
-		t.Fatalf("err %v", err)
+func TestParseURLEscapedQuoteAndBackslash(t *testing.T) {
+	u, err := ParseURL("X_URL", "https://user:p%22a%5Cs@es:9200/p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pw, _ := u.User.Password(); pw != `p"a\s` || u.Host != "es:9200" {
+		t.Fatalf("got %q %q", pw, u.Host)
 	}
 }
 

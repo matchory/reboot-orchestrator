@@ -46,7 +46,11 @@ def finish(code, reason):
     print(reason, file=sys.stderr)
     reason_file = os.environ.get("REBOOT_ORCHESTRATOR_REASON_FILE")
     if reason_file:
-        Path(reason_file).write_text(reason + "\n")
+        try:
+            Path(reason_file).write_text(reason + "\n")
+        except OSError as e:
+            # The exit code matters more than the reason: keep it.
+            print(f"writing the reason file: {e}", file=sys.stderr)
     sys.exit(code)
 
 

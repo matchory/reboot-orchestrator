@@ -14,9 +14,10 @@ Settings are environment variables in
 defaults below apply. A value that does not parse makes the hook fail (exit
 1). Each helper's `--help` lists its variables.
 
-A URL setting may carry `user:password@` for basic auth. Write a `/`, `?` or
-`#` in the password as `%2F`, `%3F` or `%23`: unescaped, they end the host
-part of the URL early.
+A URL setting may carry `user:password@` for basic auth. Percent-encode
+any character in the user or password other than letters, digits and
+`-._~`: `/` as `%2F`, `@` as `%40`, `"` as `%22`, `\` as `%5C`. A URL that
+does not parse makes the hook fail.
 
 | Package | Hook | Settings file |
 |---|---|---|
@@ -24,7 +25,7 @@ part of the URL early.
 | `reboot-orchestrator-docker` | `docker.hook`, precondition | `docker.env` |
 | `reboot-orchestrator-prometheus` | `prometheus-alerts.hook`, precondition | `prometheus-alerts.env`, required |
 | `reboot-orchestrator-logged-in-users` | `logged-in-users.hook`, precondition | none |
-| `reboot-orchestrator-package-manager` | `package-manager.hook`, precondition | none |
+| `reboot-orchestrator-dpkg` | `dpkg.hook`, precondition | none |
 | `reboot-orchestrator-storage` | `storage.hook`, precondition | none |
 | `reboot-orchestrator-alertmanager-silence` | `alertmanager-silence.hook`, drain | `alertmanager-silence.env`, required |
 | `reboot-orchestrator-rabbitmq` | `rabbitmq.hook`, precondition; `rabbitmq-drain.hook`, drain | `rabbitmq.env` |
@@ -132,7 +133,7 @@ The native alternative, on systemd 262 and newer, is `pam_systemd`'s
 `inhibit=` option: each login then holds a shutdown inhibitor, which the run
 honours like any other. See pam_systemd(8).
 
-## reboot-orchestrator-package-manager
+## reboot-orchestrator-dpkg
 
 Holds the reboot while dpkg is at work, and blocks it when dpkg left the
 host half-updated. A reboot then can leave a kernel without its initramfs.
@@ -213,9 +214,10 @@ ALERTMANAGER_URL=https://reboots:secret@alertmanager.example.com
 ALERTMANAGER_MATCHERS=instance=~"%H(:[0-9]+)?"
 ```
 
-The same notes as for `-prometheus` apply: make the file readable by root
-only, anchor what follows `%H` in a regular expression, and write `\\` for
-each backslash.
+As for `-prometheus`, make the file readable by root only and write `\\`
+for each backslash. Unlike there, `%H` is quoted in `=~` and `!~` matchers,
+so the dots of `web-1.example.com` match only dots; still anchor what follows
+it, or `%H.*` also matches `web-10`.
 
 ## reboot-orchestrator-rabbitmq
 
@@ -266,7 +268,9 @@ mode 0600 when it holds credentials.
 
 Drain defers (75) unless the cluster is green with no shards moving and,
 unless `REQUIRE_REPLICAS=0`, every index (open or closed) has a replica. It
-then sets `cluster.routing.allocation.enable` to `primaries` and flushes.
+then sets `cluster.routing.allocation.enable` to `primaries` and flushes. A
+transient `cluster.routing.allocation.enable=all` would override that
+persistent setting, so the drain fails (exit 1) until it is removed.
 Restore waits for the node to rejoin, resets allocation and waits for the
 cluster to reach yellow.
 

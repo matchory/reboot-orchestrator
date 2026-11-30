@@ -101,6 +101,10 @@ func drain(ctx context.Context, s settings, stateDir string) (int, string) {
 	}
 	current := "all"
 	if v, ok := cs.Transient[allocation].(string); ok {
+		// A transient setting outranks the persistent one the drain writes.
+		if v == "all" {
+			return hookexit.Fail, "a transient " + allocation + "=all would override the drain's restriction; remove it"
+		}
 		current = v
 	} else if v, ok := cs.Persistent[allocation].(string); ok {
 		current = v
@@ -144,15 +148,21 @@ func restore(ctx context.Context, s settings, stateDir string) (int, string) {
 	if err := e.setAllocation(ctx, nil); err != nil {
 		return hookexit.Fail, "cannot reset shard allocation on " + e.where
 	}
+	// Elasticsearch answers a wait that timed out with 408.
+	q := url.Values{"wait_for_status": {"yellow"}, "timeout": {"5m"}}
+	wctx, cancel := context.WithTimeout(ctx, 330*time.Second)
+	defer cancel()
 	var waited struct {
 		TimedOut *bool `json:"timed_out"`
 	}
-	q := url.Values{"wait_for_status": {"yellow"}, "timeout": {"5m"}}
-	if err := e.call(ctx, 330*time.Second, http.MethodGet, "/_cluster/health", q, nil, &waited); err != nil {
+	status, err := httpapi.Client{Base: s.URL, HTTP: s.HTTP}.Do(wctx, http.MethodGet, "/_cluster/health", q, nil, &waited)
+	switch {
+	case err != nil:
 		return hookexit.Fail, "cannot read cluster health from " + e.where
-	}
-	if waited.TimedOut == nil || *waited.TimedOut {
+	case status == http.StatusRequestTimeout, status/100 == 2 && (waited.TimedOut == nil || *waited.TimedOut):
 		return hookexit.Fail, "cluster did not reach yellow within 5 minutes"
+	case status/100 != 2:
+		return hookexit.Fail, fmt.Sprintf("cannot read cluster health from %s: HTTP %d", e.where, status)
 	}
 	if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return hookexit.Fail, "cannot remove the marker: " + err.Error()

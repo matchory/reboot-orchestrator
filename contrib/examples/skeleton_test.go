@@ -208,3 +208,14 @@ func TestSkeletonHookParses(t *testing.T) {
 		t.Fatalf("parsed as %+v", h)
 	}
 }
+
+func TestSkeletonUnwritableReasonKeepsCode(t *testing.T) {
+	for _, sk := range skeletons(t) {
+		s := newService(t)
+		s.set(t, "busy")
+		r := runSkeleton(t, sk, s, t.TempDir(), "drain", "REBOOT_ORCHESTRATOR_REASON_FILE="+filepath.Join(t.TempDir(), "missing", "reason"))
+		if r.code != 75 {
+			t.Errorf("%s: %+v", sk.script, r)
+		}
+	}
+}
