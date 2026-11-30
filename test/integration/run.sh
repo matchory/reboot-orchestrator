@@ -77,8 +77,21 @@ for d in $distros; do
 	docker exec "$ct" sh /build-apt-repo_test.sh
 	docker exec "$ct" sh -ec '
 		export DEBIAN_FRONTEND=noninteractive
-		gpg --batch --passphrase "" --quick-gen-key "reboot-orchestrator CI <ci@invalid>" ed25519 sign never
+		# The release key shape: a certify-only primary, a signing subkey, and
+		# only the subkey secret in the keyring that signs.
+		export GNUPGHOME=$(mktemp -d)
+		gpg --batch --passphrase "" --quick-gen-key "reboot-orchestrator CI <ci@invalid>" ed25519 cert never
 		fpr=$(gpg --batch --list-keys --with-colons | awk -F: "/^fpr:/ {print \$10; exit}")
+		gpg --batch --passphrase "" --quick-add-key "$fpr" ed25519 sign 2y
+		subfpr=$(gpg --batch --list-keys --with-colons --with-subkey-fingerprints "$fpr" | awk -F: "/^fpr:/ {f = \$10} END {print f}")
+		gpg --batch --armor --export "$fpr" >/tmp/public.asc
+		gpg --batch --armor --export-secret-subkeys "$subfpr!" >/tmp/subkey-secret.asc
+		export GNUPGHOME=$(mktemp -d)
+		gpg --batch --import /tmp/public.asc /tmp/subkey-secret.asc
+		if gpg --batch --list-secret-keys --with-colons "$fpr" | awk -F: "\$1 == \"sec\" && \$15 != \"#\" {f = 1} END {exit !f}"; then
+			echo "primary secret in the signing keyring" >&2
+			exit 1
+		fi
 		/build-apt-repo.sh /debs /repo "$fpr"
 		echo "deb [signed-by=/repo/reboot-orchestrator-archive-keyring.gpg] file:/repo stable main" >/etc/apt/sources.list.d/reboot-orchestrator.list
 		apt-get update >/tmp/apt-update.log 2>&1 || { cat /tmp/apt-update.log; exit 1; }

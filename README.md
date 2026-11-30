@@ -49,6 +49,15 @@ sudo apt install reboot-orchestrator
 
 The packages and a signed `checksums.txt` are also attached to each
 [GitHub Release](https://github.com/matchory/reboot-orchestrator/releases).
+With `checksums.txt`, `checksums.txt.asc` and the downloaded files in the
+current directory, check them against the keyring above (`--keyring` needs a
+path with a `/`, or gpg looks for the file in `~/.gnupg`):
+
+```sh
+gpg --no-default-keyring --keyring /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg \
+  --verify checksums.txt.asc checksums.txt
+sha256sum --check --ignore-missing checksums.txt
+```
 
 Installing changes nothing about when the host reboots. The package enables
 the restore, health-check and metrics units, never the timer.

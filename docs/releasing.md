@@ -2,20 +2,23 @@
 
 ## How a release is made
 
-Pushing a tag `vX.Y.Z` runs [`.github/workflows/release.yml`](../.github/workflows/release.yml):
+Pushing a tag `vX.Y.Z` runs [`.github/workflows/release.yml`](../.github/workflows/release.yml).
+Only plain versions do: a prerelease tag such as `v1.2.0-rc.1` is not
+released.
 
 1. The whole of [`ci.yml`](../.github/workflows/ci.yml) runs first.
 2. In the `release` environment, goreleaser (configured in
    [`.goreleaser.yaml`](../.goreleaser.yaml)) builds the core and contrib
    packages for amd64 and arm64 and the core tarballs, and creates the GitHub
    Release with them, `checksums.txt` and its signature `checksums.txt.asc`.
-3. The apt repository is built from the newest releases' packages (how many
+3. The `apt-repo` job, also in the `release` environment, builds the apt
+   repository from the newest releases' packages (how many
    is set in `release.yml`), downloaded from GitHub Releases, so that each
    Pages deploy, which replaces the whole site, still carries the older
    versions. [`scripts/build-apt-repo.sh`](../scripts/build-apt-repo.sh) writes
    `pool/main/`, `dists/stable/` and the signed `InRelease` and `Release.gpg`,
    and exports the public key as `reboot-orchestrator-archive-keyring.gpg`.
-4. The repository is deployed to GitHub Pages,
+4. The `pages` job deploys it to GitHub Pages,
    `https://matchory.github.io/reboot-orchestrator/`.
 
 Versions follow semantic versioning; the package version is the tag without
@@ -33,6 +36,14 @@ To cut a release, from an up-to-date `main`:
 git tag -s vX.Y.Z -m vX.Y.Z
 git push origin vX.Y.Z
 ```
+
+### When a release job fails
+
+- **`release`** (goreleaser): if it got as far as creating the GitHub
+  Release, delete that Release, keeping the tag, then re-run the workflow's
+  failed jobs. Otherwise just re-run them.
+- **`apt-repo`** or **`pages`**: re-run only that job. The Release stands;
+  the job rebuilds or redeploys the repository from it.
 
 ## The release key
 
@@ -141,8 +152,13 @@ gpg --armor --export-secret-subkeys "$NEW_SUBKEY_FPR!" >signing-subkey-secret.as
 ```
 
 Update the Bitwarden note and `RELEASE_SIGNING_KEY`, cut a release, and have
-hosts download the keyring again, which carries the revocation. The
-fingerprint stays the same.
+hosts download the keyring again. The release job's keyring holds only the
+new subkey's export, so the published keyring has the primary key and the new
+subkey, and neither the old subkey nor its revocation: a host that replaced
+its keyring file no longer accepts the old subkey's signatures, and one that
+has not still does. Anyone who imported the key into a gpg keyring needs the
+revocation itself, `gpg --armor --export "$FPR"` from the offline keyring.
+The fingerprint stays the same.
 
 ### Rotating the primary key
 
@@ -169,7 +185,11 @@ is published. At publication, in this order:
    `pages` job of a release cannot deploy.
 4. **The `release` environment**, with its tag rule, secret and variable, as
    above. The key is generated then.
-5. **The fingerprint.** Replace `<FINGERPRINT>` in the README with the
+5. **A tag ruleset.** Under *Settings → Rules → Rulesets*, a tag ruleset
+   targeting `v*` that restricts creation, update and deletion to the
+   maintainers (bypass list), so no one else can push a release tag and reach
+   the `release` environment.
+6. **The fingerprint.** Replace `<FINGERPRINT>` in the README with the
    primary key's fingerprint, and merge that.
-6. **The first tag.** Push a signed tag `v0.1.0`. Check the Release, then
+7. **The first tag.** Push a signed tag `v0.1.0`. Check the Release, then
    install from the apt repository on a test host following the README.
