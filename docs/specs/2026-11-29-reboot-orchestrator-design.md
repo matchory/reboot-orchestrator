@@ -764,7 +764,7 @@ pages' content is redistributed, none of it dropped):
 - **Reference**, every fact about one interface: configuration (§7.2);
   hook files (§7.3); the hook contract and the environment a hook runs in
   (§7.4, §7.6); `rebootctl` commands (§7.8); metrics (§7.7); the alert
-  rules; files and paths; one page per contrib package.
+  rules; files and paths; one page per contrib package, with an overview of what they share.
 - **Explanation**, why it works this way: how a run works (the gates,
   retries, the cutoff); drains and restores (records, the restore
   context); the fleet lock and the circuit breaker; compared with kured,
