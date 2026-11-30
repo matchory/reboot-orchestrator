@@ -1,8 +1,8 @@
 # Contrib
 
 Integrations ship as packages of their own, from the same repository and
-release as the core. Each depends on `reboot-orchestrator` and installs one
-hook into `/usr/lib/reboot-orchestrator/hooks/` and one helper into
+release as the core. Each depends on `reboot-orchestrator` and installs its
+hook (two for RabbitMQ) into `/usr/lib/reboot-orchestrator/hooks/` and one helper into
 `/usr/libexec/reboot-orchestrator/`. As with any Debian package, installing
 it turns it on: installing `reboot-orchestrator-docker` is the decision to gate
 reboots on Docker. To turn one off, remove the package or
@@ -14,12 +14,13 @@ Settings are environment variables in
 defaults below apply. A value that does not parse makes the hook fail (exit
 1). Each helper's `--help` lists its variables.
 
-| Package | Hook (precondition) | Settings file |
+| Package | Hook | Settings file |
 |---|---|---|
-| `reboot-orchestrator-puppet` | `puppet.hook` | `puppet.env` |
-| `reboot-orchestrator-docker` | `docker.hook` | `docker.env` |
-| `reboot-orchestrator-prometheus` | `prometheus-alerts.hook` | `prometheus-alerts.env`, required |
-| `reboot-orchestrator-logged-in-users` | `logged-in-users.hook` | none |
+| `reboot-orchestrator-puppet` | `puppet.hook`, precondition | `puppet.env` |
+| `reboot-orchestrator-docker` | `docker.hook`, precondition | `docker.env` |
+| `reboot-orchestrator-prometheus` | `prometheus-alerts.hook`, precondition | `prometheus-alerts.env`, required |
+| `reboot-orchestrator-logged-in-users` | `logged-in-users.hook`, precondition | none |
+| `reboot-orchestrator-package-manager` | `package-manager.hook`, precondition | none |
 
 ## reboot-orchestrator-puppet
 
@@ -122,6 +123,24 @@ The file is in `/run`, so the override ends with the reboot.
 The native alternative, on systemd 262 and newer, is `pam_systemd`'s
 `inhibit=` option: each login then holds a shutdown inhibitor, which the run
 honours like any other. See pam_systemd(8).
+
+## reboot-orchestrator-package-manager
+
+Holds the reboot while dpkg is at work, and blocks it when dpkg left the
+host half-updated. A reboot then can leave a kernel without its initramfs.
+Only on hosts with dpkg (`ConditionPathExists=/var/lib/dpkg/status`).
+
+- Exit 75 while a process holds `/var/lib/dpkg/lock-frontend` or
+  `/var/lib/dpkg/lock`, or `apt-daily-upgrade.service` (unattended-upgrades)
+  is running. The lock is only tested, never taken, so an apt run that starts
+  meanwhile is not disturbed.
+- Exit 1 if dpkg was interrupted (a file in `/var/lib/dpkg/updates/`), or a
+  package is in any state but installed, not installed or config files left
+  (half-installed, unpacked, half-configured, triggers pending or awaited,
+  or flagged for reinstall). The reason names up to three. `sudo dpkg
+  --configure -a` usually clears it.
+
+No settings.
 
 ## Alert rules
 

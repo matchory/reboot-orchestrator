@@ -1,0 +1,5 @@
+[Hook]
+Description=No package manager is running or left unfinished
+Phase=precondition
+ExecStart=/usr/libexec/reboot-orchestrator/package-manager
+ConditionPathExists=/var/lib/dpkg/status

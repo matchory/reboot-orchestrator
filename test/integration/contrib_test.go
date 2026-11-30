@@ -27,7 +27,7 @@ func TestLoggedInUsersNoSessions(t *testing.T) {
 // installed beside the core one.
 
 func TestContribHooksInstalled(t *testing.T) {
-	for _, n := range []string{"puppet", "docker", "prometheus-alerts", "logged-in-users"} {
+	for _, n := range []string{"puppet", "docker", "prometheus-alerts", "logged-in-users", "package-manager"} {
 		sh(t, "test -f /usr/lib/reboot-orchestrator/hooks/"+n+".hook")
 		sh(t, "test -x /usr/libexec/reboot-orchestrator/"+n)
 	}
@@ -42,6 +42,7 @@ func TestContribDryRunListsHooks(t *testing.T) {
 		"  puppet.hook — Puppet's last run is fresh and clean",
 		"  docker.hook — ",
 		"  logged-in-users.hook — ",
+		"  package-manager.hook — No package manager is running or left unfinished",
 		"  skipped: prometheus-alerts.hook (ConditionPathExists=/etc/reboot-orchestrator/contrib/prometheus-alerts.env)",
 	} {
 		if !strings.Contains(out, want) {
