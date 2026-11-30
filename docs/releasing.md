@@ -13,15 +13,21 @@ released.
    Release with them, `checksums.txt` and its signature `checksums.txt.asc`.
 3. The `apt-repo` job, also in the `release` environment, builds the apt
    repository from the newest releases' packages (how many
-   is set in `release.yml`), downloaded from GitHub Releases, so that each
-   Pages deploy, which replaces the whole site, still carries the older
-   versions. [`scripts/build-apt-repo.sh`](../scripts/build-apt-repo.sh) writes
+   is set in `release.yml`), downloaded from GitHub Releases, so that the
+   repository still carries the older versions.
+   [`scripts/build-apt-repo.sh`](../scripts/build-apt-repo.sh) writes
    `pool/main/`, `dists/stable/` and the signed `InRelease` and `Release.gpg`,
    and exports the public key as `reboot-orchestrator-archive-keyring.gpg`.
-4. The `pages` job deploys it to GitHub Pages under `/apt/`,
-   `https://matchory.github.io/reboot-orchestrator/apt/`. The site's root is
-   kept for the docs site, which will be built and deployed by the same
-   workflow; until then the deploy holds the apt repository alone.
+   The job attaches the whole repository to the Release as
+   `apt-repository.tar.gz`.
+4. The `pages` job runs [`pages.yml`](../.github/workflows/pages.yml): it
+   builds the docs site and unpacks the newest Release's
+   `apt-repository.tar.gz` under `apt/`
+   ([`scripts/fetch-apt-repo.sh`](../scripts/fetch-apt-repo.sh)), then deploys
+   both: the site at `https://matchory.github.io/reboot-orchestrator/`, the
+   apt repository at `…/apt/`. A deploy replaces the whole site, so every
+   deploy carries both; that is also why `pages.yml` runs on every docs change
+   on `main`. It never holds the signing key: the archive is signed already.
 
 Versions follow semantic versioning; the package version is the tag without
 the `v`. The public API (configuration keys, the hook contract, unit, target
@@ -45,7 +51,9 @@ git push origin vX.Y.Z
   Release, delete that Release, keeping the tag, then re-run the workflow's
   failed jobs. Otherwise just re-run them.
 - **`apt-repo`** or **`pages`**: re-run only that job. The Release stands;
-  the job rebuilds or redeploys the repository from it.
+  the job rebuilds the repository from it, or redeploys the site with it.
+  `pages.yml` can also be run by hand (*Run workflow*), which redeploys the
+  site with the newest archive.
 
 ## The release key
 
@@ -190,7 +198,10 @@ is published. At publication, in this order:
 3. **Pages.** Under *Settings → Pages*, set the source to *GitHub Actions*.
    Then edit the `github-pages` environment GitHub creates: its deployment
    policy allows only the default branch, so add the tag rule `v*`, or the
-   `pages` job of a release cannot deploy.
+   `pages` job of a release cannot deploy. The deploy job of `pages.yml` is
+   gated on the repository not being private, so it switches on by itself;
+   run `pages.yml` once by hand to publish the site before the first tag
+   (it deploys without `/apt/` until a Release has the archive).
 4. **The `release` environment**, with its tag rule, secret and variable, as
    above. The key is generated then.
 5. **A tag ruleset.** Under *Settings → Rules → Rulesets*, a tag ruleset
