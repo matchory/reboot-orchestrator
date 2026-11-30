@@ -87,37 +87,62 @@ In the repository's settings, under *Environments*, create `release`:
 
 ### Renewing the signing subkey
 
-Well before the subkey expires (hosts must fetch the renewed keyring in time):
+Well before the subkey expires (hosts must fetch the renewed keyring in time),
+on the offline machine, in a fresh keyring:
 
 ```sh
 export GNUPGHOME="$(mktemp -d)"
 gpg --import primary-secret.asc          # from Bitwarden
-gpg --list-keys --with-subkey-fingerprints "$FPR"
+FPR=$(gpg --list-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
+# The newest signing subkey that is not revoked, expired or invalid.
+signing_subkey() {
+  gpg --list-keys --with-colons --with-subkey-fingerprints "$FPR" |
+    awk -F: '/^sub:/ {s = ($12 ~ /s/ && $2 !~ /[rei]/); next} s && /^fpr:/ {f = $10} END {print f}'
+}
+SUBKEY_FPR=$(signing_subkey)
 gpg --quick-set-expire "$FPR" 2y "$SUBKEY_FPR"
 gpg --armor --export-secret-keys "$FPR" >primary-secret.asc
-gpg --armor --export-secret-subkeys "$FPR" >signing-subkey-secret.asc
+gpg --armor --export-secret-subkeys "$SUBKEY_FPR!" >signing-subkey-secret.asc
 ```
 
-Replace the Bitwarden note's key with the new `primary-secret.asc`, and
-`RELEASE_SIGNING_KEY` with the new subkey export. The next release serves the
-renewed keyring; cut one if none is due. Hosts then download the keyring again
-(the `curl` step of the README's install); the fingerprint stays the same.
+The `!` exports only that subkey. Replace the Bitwarden note's key with the
+new `primary-secret.asc`, and `RELEASE_SIGNING_KEY` with the new subkey
+export. The next release serves the renewed keyring; cut one if none is due.
+Hosts then download the keyring again (the `curl` step of the README's
+install); the fingerprint stays the same. Delete the files and `$GNUPGHOME`.
 
 ### Rotating the signing subkey
 
 To replace the subkey, for instance when its secret may have leaked: import
-the primary key as above, then
+the primary key and define `FPR` and `signing_subkey` as above, then add the
+new subkey:
 
 ```sh
+OLD_SUBKEY_FPR=$(signing_subkey)
 gpg --batch --passphrase '' --quick-add-key "$FPR" ed25519 sign 2y
-gpg --edit-key "$FPR"        # key <n> of the old subkey, revkey, save
+NEW_SUBKEY_FPR=$(signing_subkey)
+gpg --edit-key "$FPR"
+```
+
+gpg has no non-interactive command to revoke a subkey (`--quick-revoke-sig`
+revokes signatures, not keys), so revoke the old one at the `gpg>` prompt:
+
+1. `key <OLD_SUBKEY_FPR>` selects the old subkey (it is marked with `*`).
+2. `revkey`, and answer `y` to "Do you really want to revoke this subkey?".
+3. The reason: `1` (key has been compromised) after a leak, `2` (key is
+   superseded) otherwise. An empty line for the description, then `y`.
+4. `save`.
+
+Then export:
+
+```sh
 gpg --armor --export-secret-keys "$FPR" >primary-secret.asc
 gpg --armor --export-secret-subkeys "$NEW_SUBKEY_FPR!" >signing-subkey-secret.asc
 ```
 
-The `!` exports only the new subkey. Update the Bitwarden note and
-`RELEASE_SIGNING_KEY`, cut a release, and have hosts download the keyring
-again. The fingerprint stays the same.
+Update the Bitwarden note and `RELEASE_SIGNING_KEY`, cut a release, and have
+hosts download the keyring again, which carries the revocation. The
+fingerprint stays the same.
 
 ### Rotating the primary key
 

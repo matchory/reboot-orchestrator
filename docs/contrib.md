@@ -83,8 +83,10 @@ PROMETHEUS_URL=https://reboots:secret@prometheus.example.com
 PROMETHEUS_ALERT_SELECTOR=instance=~"%H(:[0-9]+)?"
 ```
 
-The file can hold credentials, so make it readable by root only
-(`chmod 0600`). Reasons and errors name the server only as
+systemd reads the file by its `EnvironmentFile=` rules: quotes inside a
+value are kept, but a backslash is consumed, so write `\\` for each
+backslash the helper should see. The file can hold credentials, so make it
+readable by root only (`chmod 0600`). Reasons and errors name the server only as
 scheme://host/path, never with credentials.
 
 `%H` is substituted as it is, the host name as the kernel reports it. In a
