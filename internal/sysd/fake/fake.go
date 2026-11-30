@@ -69,6 +69,7 @@ type Systemd struct {
 	Synced          bool
 	TimerOn         bool
 	Active          []string
+	ActiveErr       error
 }
 
 var _ sysd.Systemd = (*Systemd)(nil)
@@ -273,5 +274,8 @@ func (f *Systemd) ActiveUnits(_ context.Context, patterns []string) ([]string, e
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("active " + strings.Join(patterns, ","))
+	if f.ActiveErr != nil {
+		return nil, f.ActiveErr
+	}
 	return slices.Clone(f.Active), nil
 }
