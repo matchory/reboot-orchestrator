@@ -124,8 +124,9 @@ func TestSwarmRestore(t *testing.T) {
 
 // fakeES answers the calls elasticsearch.sh makes and records the others.
 type fakeES struct {
-	health, indices, nodes, allocation string
-	waited                             string
+	health, indices, nodes, allocation, transient string
+	waited                                        string
+	flushStatus                                   int
 
 	mu    sync.Mutex
 	calls []string
@@ -154,7 +155,10 @@ func (f *fakeES) handler(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/_cat/nodes":
 		fmt.Fprint(w, f.nodes)
 	case r.URL.Path == "/_cluster/settings" && r.Method == http.MethodGet:
-		fmt.Fprintf(w, `{"persistent":%s,"transient":{}}`, f.allocation)
+		fmt.Fprintf(w, `{"persistent":%s,"transient":%s}`, f.allocation, f.transient)
+	case r.URL.Path == "/_flush" && f.flushStatus != 0:
+		f.calls = append(f.calls, call)
+		w.WriteHeader(f.flushStatus)
 	default:
 		f.calls = append(f.calls, call)
 		fmt.Fprint(w, `{"acknowledged":true}`)
@@ -167,6 +171,7 @@ func newFakeES() *fakeES {
 		indices:    `[{"index":"a","rep":"1"},{"index":"b","rep":"2"}]`,
 		nodes:      `[{"name":"es-1"},{"name":"es-2"}]`,
 		allocation: `{}`,
+		transient:  `{}`,
 		waited:     `{"status":"yellow","timed_out":false}`,
 	}
 }
@@ -181,19 +186,47 @@ func esEnv(url string, extra ...string) []string {
 	return append([]string{"ES_URL=" + url, "ES_NODE_NAME=es-1"}, extra...)
 }
 
+const markerName = "allocation-set-by-drain"
+
+func hasMarker(state string) bool {
+	_, err := os.Stat(filepath.Join(state, markerName))
+	return err == nil
+}
+
+func setMarker(t *testing.T, state string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(state, markerName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func puts(calls []string) []string {
+	var out []string
+	for _, c := range calls {
+		if strings.HasPrefix(c, "PUT ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+const putPrimaries = `PUT /_cluster/settings {"persistent":{"cluster.routing.allocation.enable":"primaries"}}`
+const putNull = `PUT /_cluster/settings {"persistent":{"cluster.routing.allocation.enable":null}}`
+
 func TestESDrainGreen(t *testing.T) {
 	needTools(t)
 	f := newFakeES()
 	srv := f.serve(t)
 	url := strings.Replace(srv.URL, "http://", "http://user:secret@", 1)
-	res := runScript(t, "elasticsearch.sh", "drain", t.TempDir(), esEnv(url)...)
+	state := t.TempDir()
+	res := runScript(t, "elasticsearch.sh", "drain", state, esEnv(url)...)
 	if res.code != 0 {
 		t.Fatalf("exit %d: %s", res.code, res.reason)
 	}
-	want := []string{
-		`PUT /_cluster/settings {"persistent":{"cluster.routing.allocation.enable":"primaries"}}`,
-		`POST /_flush `,
+	if !hasMarker(state) {
+		t.Error("no marker")
 	}
+	want := []string{putPrimaries, `POST /_flush `}
 	if strings.Join(f.calls, "|") != strings.Join(want, "|") {
 		t.Errorf("calls %q, want %q", f.calls, want)
 	}
@@ -236,16 +269,18 @@ func TestESDrainUnreplicatedDefers(t *testing.T) {
 func TestESRestoreResetsAllocation(t *testing.T) {
 	needTools(t)
 	f := newFakeES()
-	res := runScript(t, "elasticsearch.sh", "restore", t.TempDir(), esEnv(f.serve(t).URL)...)
+	state := t.TempDir()
+	setMarker(t, state)
+	res := runScript(t, "elasticsearch.sh", "restore", state, esEnv(f.serve(t).URL)...)
 	if res.code != 0 {
 		t.Fatalf("exit %d: %s", res.code, res.reason)
 	}
-	want := []string{
-		`PUT /_cluster/settings {"persistent":{"cluster.routing.allocation.enable":null}}`,
-		`GET /_cluster/health wait_for_status=yellow`,
-	}
+	want := []string{putNull, `GET /_cluster/health wait_for_status=yellow`}
 	if strings.Join(f.calls, "|") != strings.Join(want, "|") {
 		t.Errorf("calls %q, want %q", f.calls, want)
+	}
+	if hasMarker(state) {
+		t.Error("marker still there")
 	}
 }
 
@@ -253,12 +288,26 @@ func TestESRestoreFailsWhenClusterStaysRed(t *testing.T) {
 	needTools(t)
 	f := newFakeES()
 	f.waited = `{"status":"red","timed_out":true}`
-	if res := runScript(t, "elasticsearch.sh", "restore", t.TempDir(), esEnv(f.serve(t).URL)...); res.code != 1 {
+	state := t.TempDir()
+	setMarker(t, state)
+	if res := runScript(t, "elasticsearch.sh", "restore", state, esEnv(f.serve(t).URL)...); res.code != 1 {
 		t.Errorf("exit %d, want 1", res.code)
+	}
+	if !hasMarker(state) {
+		t.Error("marker removed before the restore succeeded")
 	}
 }
 
-func TestESRestoreKeepsPriorRestriction(t *testing.T) {
+func TestESRestoreWithoutMarkerChangesNothing(t *testing.T) {
+	needTools(t)
+	f := newFakeES()
+	res := runScript(t, "elasticsearch.sh", "restore", t.TempDir(), esEnv(f.serve(t).URL)...)
+	if res.code != 0 || len(f.calls) != 0 {
+		t.Errorf("exit %d, calls %q", res.code, f.calls)
+	}
+}
+
+func TestESOperatorRestrictionIsLeftAlone(t *testing.T) {
 	needTools(t)
 	f := newFakeES()
 	f.allocation = `{"cluster.routing.allocation.enable":"none"}`
@@ -268,40 +317,100 @@ func TestESRestoreKeepsPriorRestriction(t *testing.T) {
 	if res := runScript(t, "elasticsearch.sh", "drain", state, esEnv(srv.URL)...); res.code != 0 {
 		t.Fatalf("drain exit %d: %s", res.code, res.reason)
 	}
-	if _, err := os.Stat(filepath.Join(state, "allocation-restricted")); err != nil {
-		t.Fatalf("no marker: %v", err)
+	if hasMarker(state) || len(puts(f.calls)) != 0 {
+		t.Errorf("drain touched the restriction: marker %v, calls %q", hasMarker(state), f.calls)
+	}
+	if len(f.calls) != 1 || f.calls[0] != `POST /_flush ` {
+		t.Errorf("calls %q, want only the flush", f.calls)
+	}
+	f.calls = nil
+	if res := runScript(t, "elasticsearch.sh", "restore", state, esEnv(srv.URL)...); res.code != 0 || len(f.calls) != 0 {
+		t.Errorf("restore exit %d, calls %q", res.code, f.calls)
+	}
+}
+
+func TestESStaleMarkerWithUnsetAllocation(t *testing.T) {
+	needTools(t)
+	f := newFakeES()
+	srv := f.serve(t)
+	state := t.TempDir()
+	setMarker(t, state)
+	if res := runScript(t, "elasticsearch.sh", "drain", state, esEnv(srv.URL)...); res.code != 0 {
+		t.Fatalf("drain exit %d: %s", res.code, res.reason)
+	}
+	if got := puts(f.calls); len(got) != 1 || got[0] != putPrimaries {
+		t.Errorf("drain puts %q", got)
 	}
 	f.calls = nil
 	if res := runScript(t, "elasticsearch.sh", "restore", state, esEnv(srv.URL)...); res.code != 0 {
 		t.Fatalf("restore exit %d: %s", res.code, res.reason)
 	}
-	for _, c := range f.calls {
-		if strings.HasPrefix(c, "PUT ") {
-			t.Errorf("restore changed allocation: %s", c)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(state, "allocation-restricted")); !os.IsNotExist(err) {
-		t.Errorf("marker still there: %v", err)
+	if got := puts(f.calls); len(got) != 1 || got[0] != putNull {
+		t.Errorf("restore puts %q", got)
 	}
 }
 
-func TestESRestoreAfterDeferredDrain(t *testing.T) {
+func TestESFailedDrainOwnsItsRestriction(t *testing.T) {
 	needTools(t)
 	f := newFakeES()
-	f.allocation = `{"cluster.routing.allocation.enable":"none"}`
-	f.health = `{"status":"yellow"}`
+	f.flushStatus = 500
 	srv := f.serve(t)
 	state := t.TempDir()
-	if res := runScript(t, "elasticsearch.sh", "drain", state, esEnv(srv.URL)...); res.code != 75 {
-		t.Fatalf("drain exit %d", res.code)
+	if res := runScript(t, "elasticsearch.sh", "drain", state, esEnv(srv.URL)...); res.code != 1 {
+		t.Fatalf("drain exit %d, want 1", res.code)
 	}
+	if !hasMarker(state) {
+		t.Fatal("no marker after a drain that set allocation")
+	}
+	// The next drain finds our own primaries setting.
+	f.allocation = `{"cluster.routing.allocation.enable":"primaries"}`
+	f.flushStatus = 0
+	f.calls = nil
+	if res := runScript(t, "elasticsearch.sh", "drain", state, esEnv(srv.URL)...); res.code != 0 {
+		t.Fatalf("second drain exit %d: %s", res.code, res.reason)
+	}
+	if !hasMarker(state) {
+		t.Error("marker lost")
+	}
+	f.calls = nil
 	if res := runScript(t, "elasticsearch.sh", "restore", state, esEnv(srv.URL)...); res.code != 0 {
 		t.Fatalf("restore exit %d: %s", res.code, res.reason)
 	}
-	for _, c := range f.calls {
-		if strings.HasPrefix(c, "PUT ") {
-			t.Errorf("restore changed an operator's restriction: %s", c)
-		}
+	if got := puts(f.calls); len(got) != 1 || got[0] != putNull {
+		t.Errorf("restore puts %q", got)
+	}
+}
+
+func TestESTransientSettingWins(t *testing.T) {
+	needTools(t)
+	f := newFakeES()
+	f.allocation = `{"cluster.routing.allocation.enable":"none"}`
+	f.transient = `{"cluster.routing.allocation.enable":"all"}`
+	state := t.TempDir()
+	if res := runScript(t, "elasticsearch.sh", "drain", state, esEnv(f.serve(t).URL)...); res.code != 0 {
+		t.Fatalf("exit %d: %s", res.code, res.reason)
+	}
+	if !hasMarker(state) || len(puts(f.calls)) != 1 {
+		t.Errorf("marker %v, calls %q", hasMarker(state), f.calls)
+	}
+}
+
+func TestESRestoreTimesOutWhenNodeNeverRejoins(t *testing.T) {
+	needTools(t)
+	f := newFakeES()
+	f.nodes = `[{"name":"es-2"}]`
+	res := runScript(t, "elasticsearch.sh", "restore", t.TempDir(),
+		esEnv(f.serve(t).URL, "ES_POLL_INTERVAL=1", "ES_REJOIN_TIMEOUT=2")...)
+	if res.code != 1 || !strings.Contains(res.reason, "rejoined") {
+		t.Errorf("exit %d, reason %q", res.code, res.reason)
+	}
+}
+
+func TestESURLNeedsScheme(t *testing.T) {
+	needTools(t)
+	res := runScript(t, "elasticsearch.sh", "drain", t.TempDir(), esEnv("user:secret@127.0.0.1:9200")...)
+	if res.code != 1 || !strings.Contains(res.reason, "scheme") || strings.Contains(res.reason, "secret") {
+		t.Errorf("exit %d, reason %q", res.code, res.reason)
 	}
 }
 

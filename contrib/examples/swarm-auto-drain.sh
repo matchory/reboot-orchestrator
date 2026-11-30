@@ -29,16 +29,14 @@ drain)
 	200) exit 0 ;;
 	409) finish 75 "no free reboot slot" ;;
 	503) finish 75 "manager quorum would break, or this node is not a manager" ;;
-	408) finish 1 "swarm-auto-drain: drain timed out" ;;
-	403) finish 1 "swarm-auto-drain: caller not identified" ;;
-	*) finish 1 "swarm-auto-drain: unexpected status $code on acquire" ;;
+	*) finish 1 "swarm-auto-drain: acquire failed with HTTP status $code" ;;
 	esac
 	;;
 restore)
 	# 200 covers released true and false: a node drained by hand holds no slot
 	# and stays drained.
 	code=$(post 60 /release)
-	[ "$code" = 200 ] || finish 1 "swarm-auto-drain: unexpected status $code on release"
+	[ "$code" = 200 ] || finish 1 "swarm-auto-drain: release failed with HTTP status $code"
 	;;
 *)
 	finish 1 "usage: swarm-auto-drain.sh drain|restore"

@@ -4,6 +4,7 @@
 #   ES_URL            this node's URL; userinfo is allowed and never printed
 #   REQUIRE_REPLICAS  1 (default) defers while any index has no replica; 0 skips that
 #   ES_NODE_NAME      this node's name in the cluster (default: hostname)
+#   ES_POLL_INTERVAL, ES_REJOIN_TIMEOUT  seconds between rejoin checks (5) and how long to wait (300)
 # Give the cluster's nodes one fleet lock group with one slot, so a second node
 # cannot drain while the first still recovers.
 set -eu
@@ -19,6 +20,10 @@ finish() {
 }
 
 [ -n "${ES_URL:-}" ] || finish 1 "ES_URL is not set"
+case "$ES_URL" in
+*://*) ;;
+*) finish 1 "ES_URL needs a scheme (http:// or https://)" ;;
+esac
 [ -n "${STATE_DIRECTORY:-}" ] || finish 1 "STATE_DIRECTORY is not set"
 base=${ES_URL%/}
 
@@ -27,34 +32,23 @@ where=${base#*://}
 where=${where##*@}
 where="${base%%://*}://${where%%/*}"
 
+# The URL, userinfo included, goes to curl on stdin: argv is world-readable in
+# /proc. printf is a shell builtin, so it never shows up there either.
 es() {
 	t=$1
 	shift
 	path=$1
 	shift
-	curl -sf --max-time "$t" "$@" "$base$path"
+	printf 'url = "%s"\n' "$base$path" | curl --config - -sf --max-time "$t" "$@"
 }
 
 json='Content-Type: application/json'
 setting='cluster.routing.allocation.enable'
-marker="${STATE_DIRECTORY%/}/allocation-restricted"
+# Present while this hook's own allocation restriction may be in force.
+marker="${STATE_DIRECTORY%/}/allocation-set-by-drain"
 
 case "${1:-}" in
 drain)
-	# Record a restriction that was already there before anything can defer, so
-	# the restore that follows even a deferred drain leaves it alone.
-	settings=$(es 30 '/_cluster/settings?flat_settings=true') ||
-		finish 1 "cannot read cluster settings from $where"
-	current=$(printf '%s' "$settings" |
-		jq -r --arg k "$setting" '.persistent[$k] // .transient[$k] // "all"') ||
-		finish 1 "unexpected cluster settings response from $where"
-	restricted=0
-	if [ "$current" != all ]; then
-		restricted=1
-		mkdir -p "$STATE_DIRECTORY" || finish 1 "cannot create $STATE_DIRECTORY"
-		: >"$marker" || finish 1 "cannot write $marker"
-	fi
-
 	health=$(es 30 /_cluster/health) || finish 1 "cannot read cluster health from $where"
 	status=$(printf '%s' "$health" | jq -r '.status // "unknown"') ||
 		finish 1 "unexpected cluster health response from $where"
@@ -73,7 +67,16 @@ drain)
 		[ -z "$bare" ] || finish 75 "no replica for: $bare"
 	fi
 
-	if [ "$restricted" = 0 ]; then
+	settings=$(es 30 '/_cluster/settings?flat_settings=true') ||
+		finish 1 "cannot read cluster settings from $where"
+	current=$(printf '%s' "$settings" |
+		jq -r --arg k "$setting" '.transient[$k] // .persistent[$k] // "all"') ||
+		finish 1 "unexpected cluster settings response from $where"
+	# With the marker, a restriction is ours from an earlier cycle. Without it,
+	# a restriction is the operator's and stays untouched.
+	if [ -e "$marker" ] || [ "$current" = all ]; then
+		mkdir -p "$STATE_DIRECTORY" || finish 1 "cannot create $STATE_DIRECTORY"
+		: >"$marker" || finish 1 "cannot write $marker"
 		es 30 /_cluster/settings -o /dev/null -X PUT -H "$json" \
 			-d "{\"persistent\":{\"$setting\":\"primaries\"}}" ||
 			finish 1 "cannot restrict shard allocation on $where"
@@ -82,19 +85,20 @@ drain)
 	;;
 restore)
 	node=${ES_NODE_NAME:-$(hostname)}
+	interval=${ES_POLL_INTERVAL:-5}
+	attempts=$((${ES_REJOIN_TIMEOUT:-300} / interval))
 	i=0
 	until names=$(es 10 '/_cat/nodes?h=name&format=json' 2>/dev/null) &&
 		printf '%s' "$names" | jq -e --arg n "$node" 'any(.[]; .name == $n)' >/dev/null 2>&1; do
 		i=$((i + 1))
-		[ "$i" -lt 60 ] || finish 1 "node $node has not rejoined the cluster after 5 minutes"
-		sleep 5
+		[ "$i" -lt "$attempts" ] || finish 1 "node $node has not rejoined the cluster after ${ES_REJOIN_TIMEOUT:-300} seconds"
+		sleep "$interval"
 	done
 
-	if [ ! -e "$marker" ]; then
-		es 30 /_cluster/settings -o /dev/null -X PUT -H "$json" \
-			-d "{\"persistent\":{\"$setting\":null}}" ||
-			finish 1 "cannot reset shard allocation on $where"
-	fi
+	[ -e "$marker" ] || exit 0
+	es 30 /_cluster/settings -o /dev/null -X PUT -H "$json" \
+		-d "{\"persistent\":{\"$setting\":null}}" ||
+		finish 1 "cannot reset shard allocation on $where"
 	waited=$(es 330 '/_cluster/health?wait_for_status=yellow&timeout=5m') ||
 		finish 1 "cannot read cluster health from $where"
 	printf '%s' "$waited" | jq -e '.timed_out == false' >/dev/null ||
