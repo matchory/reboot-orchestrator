@@ -1,0 +1,6 @@
+[Hook]
+Description=This RabbitMQ node is not quorum critical
+Phase=precondition
+ExecStart=/usr/libexec/reboot-orchestrator/rabbitmq check
+ConditionPathExists=/usr/sbin/rabbitmq-upgrade
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/rabbitmq.env

@@ -97,7 +97,7 @@ for d in $distros; do
 		apt-get update >/tmp/apt-update.log 2>&1 || { cat /tmp/apt-update.log; exit 1; }
 		cat /tmp/apt-update.log
 		if grep -E "NO_PUBKEY|not signed|insecure" /tmp/apt-update.log; then echo "apt-get update warned about the repo signature" >&2; exit 1; fi
-		apt-get install -y reboot-orchestrator reboot-orchestrator-puppet reboot-orchestrator-docker reboot-orchestrator-prometheus reboot-orchestrator-logged-in-users reboot-orchestrator-package-manager reboot-orchestrator-storage reboot-orchestrator-alertmanager-silence
+		apt-get install -y reboot-orchestrator reboot-orchestrator-puppet reboot-orchestrator-docker reboot-orchestrator-prometheus reboot-orchestrator-logged-in-users reboot-orchestrator-package-manager reboot-orchestrator-storage reboot-orchestrator-alertmanager-silence reboot-orchestrator-rabbitmq
 	'
 	docker exec "$ct" /integration.test -test.v -test.timeout 5m -test.run "$package_tests"
 	docker rm -f "$ct" >/dev/null

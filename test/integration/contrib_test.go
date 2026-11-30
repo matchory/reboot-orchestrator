@@ -27,10 +27,12 @@ func TestLoggedInUsersNoSessions(t *testing.T) {
 // installed beside the core one.
 
 func TestContribHooksInstalled(t *testing.T) {
-	for _, n := range []string{"puppet", "docker", "prometheus-alerts", "logged-in-users", "package-manager", "storage", "alertmanager-silence"} {
+	for _, n := range []string{"puppet", "docker", "prometheus-alerts", "logged-in-users", "package-manager", "storage", "alertmanager-silence", "rabbitmq"} {
 		sh(t, "test -f /usr/lib/reboot-orchestrator/hooks/"+n+".hook")
 		sh(t, "test -x /usr/libexec/reboot-orchestrator/"+n)
 	}
+	// The rabbitmq helper serves a second hook.
+	sh(t, "test -f /usr/lib/reboot-orchestrator/hooks/rabbitmq-drain.hook")
 }
 
 func TestContribDryRunListsHooks(t *testing.T) {
@@ -42,6 +44,8 @@ func TestContribDryRunListsHooks(t *testing.T) {
 		"  puppet.hook — Puppet's last run is fresh and clean",
 		"  docker.hook — ",
 		"  logged-in-users.hook — ",
+		"  skipped: rabbitmq.hook (ConditionPathExists=/usr/sbin/rabbitmq-upgrade)",
+		"  skipped: rabbitmq-drain.hook (ConditionPathExists=/usr/sbin/rabbitmq-upgrade)",
 		"  skipped: alertmanager-silence.hook (ConditionPathExists=/etc/reboot-orchestrator/contrib/alertmanager-silence.env)",
 		"  storage.hook — No RAID or ZFS rebuild is running and nothing is degraded",
 		"  package-manager.hook — No package manager is running or left unfinished",

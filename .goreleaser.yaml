@@ -41,6 +41,10 @@ builds:
     id: alertmanager-silence
     main: ./contrib/alertmanager-silence
     binary: alertmanager-silence
+  - <<: *build
+    id: rabbitmq
+    main: ./contrib/rabbitmq
+    binary: rabbitmq
 
 archives:
   - formats: [tar.gz]
@@ -195,6 +199,25 @@ nfpms:
           mode: 0644
       - src: LICENSE
         dst: /usr/share/doc/reboot-orchestrator-alertmanager-silence/copyright
+        file_info:
+          mode: 0644
+
+  - <<: *contrib
+    id: rabbitmq
+    ids: [rabbitmq]
+    package_name: reboot-orchestrator-rabbitmq
+    description: "Reboot precondition and drain: RabbitMQ quorum and maintenance mode"
+    contents:
+      - src: contrib/rabbitmq/rabbitmq.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/rabbitmq.hook
+        file_info:
+          mode: 0644
+      - src: contrib/rabbitmq/rabbitmq-drain.hook
+        dst: /usr/lib/reboot-orchestrator/hooks/rabbitmq-drain.hook
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/doc/reboot-orchestrator-rabbitmq/copyright
         file_info:
           mode: 0644
 

@@ -1,0 +1,7 @@
+[Hook]
+Description=Put this RabbitMQ node into maintenance mode
+Phase=drain
+ExecStart=/usr/libexec/reboot-orchestrator/rabbitmq drain
+ExecRestore=/usr/libexec/reboot-orchestrator/rabbitmq restore
+ConditionPathExists=/usr/sbin/rabbitmq-upgrade
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/rabbitmq.env
