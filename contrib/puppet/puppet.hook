@@ -1,0 +1,5 @@
+[Hook]
+Description=Puppet's last run is fresh and clean
+Phase=precondition
+ExecStart=/usr/libexec/reboot-orchestrator/puppet
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/puppet.env
