@@ -10,13 +10,13 @@ func TestWriteTextfileFormat(t *testing.T) {
 	dir := t.TempDir()
 	fams := []Family{
 		{Name: "reboot_orchestrator_last_outcome", Help: "Last outcome.", Samples: []Sample{
-			{Name: "reboot_orchestrator_last_outcome", Labels: [][2]string{{"outcome", "failed"}, {"reason", "a\"b\nc\\d"}}, Value: 1},
+			{Labels: [][2]string{{"outcome", "failed"}, {"reason", "a\"b\nc\\d"}}, Value: 1},
 		}},
 		{Name: "reboot_orchestrator_paused", Help: "Paused (0/1).", Samples: []Sample{
-			{Name: "reboot_orchestrator_paused", Value: 0},
+			{Value: 0},
 		}},
 		{Name: "reboot_orchestrator_last_reboot_timestamp_seconds", Help: "When.", Samples: []Sample{
-			{Name: "reboot_orchestrator_last_reboot_timestamp_seconds", Value: 1.7e9},
+			{Value: 1.7e9},
 		}},
 	}
 	if err := WriteTextfile(dir, "ro.prom", fams); err != nil {
@@ -73,9 +73,9 @@ func TestWriteTextfileAtomic(t *testing.T) {
 }
 
 func TestWriteTextfileRejectsInvalidInput(t *testing.T) {
-	ok := Family{Name: "good_name", Help: "h", Samples: []Sample{{Name: "good_name", Labels: [][2]string{{"l", "v"}}}}}
+	ok := Family{Name: "good_name", Help: "h", Samples: []Sample{{Labels: [][2]string{{"l", "v"}}}}}
 	withSample := func(name string, labels [][2]string) Family {
-		return Family{Name: "good_name", Help: "h", Samples: []Sample{{Name: name, Labels: labels}}}
+		return Family{Name: name, Help: "h", Samples: []Sample{{Labels: labels}}}
 	}
 	cases := map[string]struct {
 		file string
@@ -86,7 +86,6 @@ func TestWriteTextfileRejectsInvalidInput(t *testing.T) {
 		"file dotdot":         {"..", []Family{ok}},
 		"file empty":          {"", []Family{ok}},
 		"family name":         {"f.prom", []Family{{Name: "bad name", Help: "h"}}},
-		"sample name":         {"f.prom", []Family{withSample("1bad", nil)}},
 		"label name":          {"f.prom", []Family{withSample("good_name", [][2]string{{"bad-label", "v"}})}},
 		"label with colon":    {"f.prom", []Family{withSample("good_name", [][2]string{{"a:b", "v"}})}},
 	}

@@ -72,7 +72,6 @@ func (r *Runner) writeMetrics(cfg config.Config, st *state.Store, rep Report) {
 			Name: "reboot_orchestrator_last_outcome",
 			Help: "Outcome of the last run: rebooting, not_required, paused, blocked, window_closed, announced, failed",
 			Samples: []metrics.Sample{{
-				Name:   "reboot_orchestrator_last_outcome",
 				Labels: [][2]string{{"outcome", string(rep.Outcome)}, {"reason", rep.Reason}},
 				Value:  1,
 			}},

@@ -51,7 +51,6 @@ Group=g
 		Timeout:     10 * time.Minute,
 		After:       []string{"a.hook", "b.hook"}, Before: []string{"c.hook"},
 		EnvironmentFile: "/etc/env", User: "u", Group: "g",
-		Sources: []string{"/h/es.hook"},
 	}
 	if !reflect.DeepEqual(h, want) {
 		t.Errorf("got %+v\nwant %+v", h, want)

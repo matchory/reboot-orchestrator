@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"strings"
 
 	"github.com/matchory/reboot-orchestrator/internal/paths"
 	"github.com/matchory/reboot-orchestrator/internal/state"
@@ -18,7 +17,7 @@ import (
 func Check(ctx context.Context, p paths.Paths, sentinelPaths []string, command []string, run func(ctx context.Context, argv []string) (int, error)) (required bool, err error) {
 	fsys := p.FS()
 	for _, path := range sentinelPaths {
-		_, err := fs.Stat(fsys, strings.TrimPrefix(path, "/"))
+		_, err := fs.Stat(fsys, paths.Rel(path))
 		if err == nil {
 			return true, nil
 		}

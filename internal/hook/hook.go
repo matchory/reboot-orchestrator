@@ -46,7 +46,6 @@ type Hook struct {
 	EnvironmentFile, User, Group string
 
 	FromTarget bool
-	Sources    []string
 }
 
 const section = "Hook"
@@ -80,7 +79,7 @@ func Parse(f *unitfile.File, ceilings map[Phase]time.Duration) (Hook, error) {
 	if !ok {
 		return fail("Phase= is required")
 	}
-	h := Hook{Name: f.Name, Phase: Phase(ph), Sources: f.Sources}
+	h := Hook{Name: f.Name, Phase: Phase(ph)}
 	if !h.Phase.Valid() {
 		return fail("unknown Phase=%s", ph)
 	}

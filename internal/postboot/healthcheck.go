@@ -41,18 +41,19 @@ func (p *PostBoot) HealthCheck(ctx context.Context) error {
 		p.writeMetrics(cfg, false, nil)
 		return fmt.Errorf("reading last health check time: %w", err)
 	}
-	if err := p.check(ctx, cfg, st, lastOK); err != nil {
+	fail := func(err error) error {
 		p.writeMetrics(cfg, false, &lastOK)
 		return err
 	}
+	if err := p.check(ctx, cfg, st, lastOK); err != nil {
+		return fail(err)
+	}
 	if err := p.waitForNTP(ctx); err != nil {
-		p.writeMetrics(cfg, false, &lastOK)
-		return fmt.Errorf("waiting for NTP sync: %w", err)
+		return fail(fmt.Errorf("waiting for NTP sync: %w", err))
 	}
 	now := p.Clock.Now().Unix()
 	if err := st.SetLastHealthOK(now); err != nil {
-		p.writeMetrics(cfg, false, &lastOK)
-		return fmt.Errorf("recording health check success: %w", err)
+		return fail(fmt.Errorf("recording health check success: %w", err))
 	}
 	p.writeMetrics(cfg, true, &now)
 	return p.releaseLock(ctx, cfg, st)
@@ -149,12 +150,7 @@ func ownTransient(unit string) bool {
 	case sysd.SentinelUnit, sysd.SentinelMetricsUnit, sysd.StopBatchUnit:
 		return true
 	}
-	for _, ph := range []hook.Phase{hook.Precondition, hook.Drain, hook.Health} {
-		if strings.HasPrefix(unit, "reboot-orchestrator-"+string(ph)+"-") {
-			return true
-		}
-	}
-	return false
+	return hook.IsTransientUnit(unit)
 }
 
 // waitForNTP gives the clock a chance to sync before the success time is

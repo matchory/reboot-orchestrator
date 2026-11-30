@@ -313,7 +313,7 @@ func TestMetrics(t *testing.T) {
 	if code := e.do("metrics"); code != 0 {
 		t.Fatalf("exit %d: %s", code, e.stderr.String())
 	}
-	b, err := os.ReadFile(e.env.Paths.Abs(textfileDir + "/reboot-orchestrator-status.prom"))
+	b, err := os.ReadFile(e.env.Paths.Abs(textfileDir + "/" + statusMetricsFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestMetrics(t *testing.T) {
 	if code := e.do("metrics"); code != 0 {
 		t.Fatalf("exit %d: %s", code, e.stderr.String())
 	}
-	b, _ = os.ReadFile(e.env.Paths.Abs(textfileDir + "/reboot-orchestrator-status.prom"))
+	b, _ = os.ReadFile(e.env.Paths.Abs(textfileDir + "/" + statusMetricsFile))
 	for _, w := range []string{"reboot_orchestrator_enabled 0\n", "reboot_orchestrator_reboot_required 0\n", "reboot_orchestrator_reboot_required_since_timestamp_seconds 0\n"} {
 		if !strings.Contains(string(b), w) {
 			t.Errorf("missing %q in\n%s", w, b)
@@ -468,7 +468,7 @@ func TestMetricsSentinelErrorStillWritesGauges(t *testing.T) {
 	if code := e.do("metrics"); code != 1 {
 		t.Errorf("exit %d", code)
 	}
-	b, err := os.ReadFile(e.env.Paths.Abs(textfileDir + "/reboot-orchestrator-status.prom"))
+	b, err := os.ReadFile(e.env.Paths.Abs(textfileDir + "/" + statusMetricsFile))
 	if err != nil {
 		t.Fatal(err)
 	}

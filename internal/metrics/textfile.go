@@ -14,8 +14,8 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/atomicfile"
 )
 
+// Sample is named after its family.
 type Sample struct {
-	Name   string
 	Labels [][2]string
 	Value  float64
 }
@@ -35,7 +35,7 @@ var (
 
 // Gauge is a family of one unlabelled sample.
 func Gauge(name, help string, v float64) Family {
-	return Family{Name: name, Help: help, Samples: []Sample{{Name: name, Value: v}}}
+	return Family{Name: name, Help: help, Samples: []Sample{{Value: v}}}
 }
 
 // WriteTextfile is a no-op when dir is empty or missing. The file appears
@@ -50,9 +50,6 @@ func WriteTextfile(dir, file string, fams []Family) error {
 			return fmt.Errorf("invalid metric name %q", f.Name)
 		}
 		for _, s := range f.Samples {
-			if !metricName.MatchString(s.Name) {
-				return fmt.Errorf("invalid metric name %q", s.Name)
-			}
 			for _, l := range s.Labels {
 				if !labelName.MatchString(l[0]) {
 					return fmt.Errorf("invalid label name %q", l[0])
@@ -76,7 +73,7 @@ func WriteTextfile(dir, file string, fams []Family) error {
 		b.WriteString("# HELP " + f.Name + " " + helpEscaper.Replace(f.Help) + "\n")
 		b.WriteString("# TYPE " + f.Name + " gauge\n")
 		for _, s := range f.Samples {
-			b.WriteString(s.Name)
+			b.WriteString(f.Name)
 			if len(s.Labels) > 0 {
 				b.WriteByte('{')
 				for i, l := range s.Labels {

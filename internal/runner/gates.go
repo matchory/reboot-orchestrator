@@ -99,16 +99,28 @@ func pendingGate(st *state.Store) (stepResult, Report) {
 }
 
 func (r *Runner) inhibitorGate(ctx context.Context) (stepResult, Report) {
+	i, err := r.shutdownBlocker(ctx)
+	if err != nil {
+		return stop, Report{Failed, err.Error()}
+	}
+	if i != nil {
+		return tempFail, Report{Blocked, fmt.Sprintf("shutdown inhibited by %s: %s", i.Who, i.Why)}
+	}
+	return proceed, Report{}
+}
+
+// shutdownBlocker returns the first inhibitor holding back a shutdown, or nil.
+func (r *Runner) shutdownBlocker(ctx context.Context) (*sysd.Inhibitor, error) {
 	list, err := r.Sys.Inhibitors(ctx)
 	if err != nil {
-		return stop, Report{Failed, "listing shutdown inhibitors: " + err.Error()}
+		return nil, fmt.Errorf("listing shutdown inhibitors: %w", err)
 	}
 	for _, i := range list {
 		if sysd.BlocksShutdown(i) {
-			return tempFail, Report{Blocked, fmt.Sprintf("shutdown inhibited by %s: %s", i.Who, i.Why)}
+			return &i, nil
 		}
 	}
-	return proceed, Report{}
+	return nil, nil
 }
 
 // bindWindow fixes the run to the window its start falls in.

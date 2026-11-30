@@ -70,7 +70,7 @@ func falseCondition(f *unitfile.File, fsys fs.FS) (string, error) {
 		if !strings.HasPrefix(path, "/") {
 			return "", fmt.Errorf("ConditionPathExists=%s: not an absolute path", c)
 		}
-		_, err := fs.Stat(fsys, strings.TrimPrefix(path, "/"))
+		_, err := fs.Stat(fsys, paths.Rel(path))
 		exists := err == nil
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return "", fmt.Errorf("ConditionPathExists=%s: %w", c, err)

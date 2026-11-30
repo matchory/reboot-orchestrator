@@ -3,7 +3,9 @@ package paths
 import (
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 )
 
 // Paths locates every file the tool touches. Its methods return logical
@@ -40,6 +42,11 @@ func (p Paths) HookDirs() []string {
 func (p Paths) StateDir() string   { return "/var/lib/reboot-orchestrator" }
 func (p Paths) RunDir() string     { return "/run/reboot-orchestrator" }
 func (p Paths) BootIDFile() string { return "/proc/sys/kernel/random/boot_id" }
+
+// Rel maps a logical absolute path to the unrooted form FS() expects.
+func Rel(logical string) string {
+	return strings.TrimPrefix(path.Clean(logical), "/")
+}
 
 // FS is rooted at Root; unitfile needs the fs.ReadLinkFS that os.DirFS
 // implements to detect /dev/null masks.

@@ -455,9 +455,7 @@ func (s *systemd) property(ctx context.Context, dest string, path godbus.ObjectP
 }
 
 func (s *systemd) NTPSynchronized(ctx context.Context) (bool, error) {
-	var v godbus.Variant
-	err := s.bus.Object("org.freedesktop.timedate1", "/org/freedesktop/timedate1").
-		CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, "org.freedesktop.timedate1", "NTPSynchronized").Store(&v)
+	v, err := s.property(ctx, "org.freedesktop.timedate1", "/org/freedesktop/timedate1", "org.freedesktop.timedate1", "NTPSynchronized")
 	if err != nil {
 		return false, fmt.Errorf("reading NTP sync state: %w", err)
 	}

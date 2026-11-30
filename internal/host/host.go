@@ -50,7 +50,7 @@ func lockRun(p paths.Paths, mode int) (unlock func(), err error) {
 
 // CurrentBootID reads the kernel's id of this boot.
 func CurrentBootID(p paths.Paths) (string, error) {
-	b, err := fs.ReadFile(p.FS(), strings.TrimPrefix(p.BootIDFile(), "/"))
+	b, err := fs.ReadFile(p.FS(), paths.Rel(p.BootIDFile()))
 	if err != nil {
 		return "", err
 	}

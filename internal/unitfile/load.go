@@ -8,11 +8,13 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/matchory/reboot-orchestrator/internal/paths"
 )
 
 // fsPath maps an absolute directory to the unrooted form fs.FS expects.
 func fsPath(elem ...string) string {
-	return strings.TrimPrefix(path.Join(elem...), "/")
+	return paths.Rel(path.Join(elem...))
 }
 
 type entry struct{ name, dir string }
