@@ -454,3 +454,24 @@ func TestNotShuttingDown(t *testing.T) {
 		t.Fatalf("shutting down = %v, %v", down, err)
 	}
 }
+
+func TestTestHookDrainAndRestore(t *testing.T) {
+	writeFile(t, "/etc/reboot-orchestrator/hooks/th.hook", `[Hook]
+Phase=drain
+ExecStart=/bin/sh -c 'touch "$STATE_DIRECTORY/drained"'
+ExecRestore=/bin/sh -c 'touch "$STATE_DIRECTORY/restored-$REBOOT_ORCHESTRATOR_RESTORE"'
+`)
+	t.Cleanup(func() {
+		os.Remove("/etc/reboot-orchestrator/hooks/th.hook")
+		os.RemoveAll("/var/lib/reboot-orchestrator/hooks/th.hook")
+	})
+	if out := sh(t, "rebootctl test-hook th.hook"); !strings.Contains(out, "drain in effect") {
+		t.Fatalf("drain: %s", out)
+	}
+	sh(t, "rebootctl test-hook th.hook --restore --after-boot")
+	sh(t, "test -f /var/lib/reboot-orchestrator/hooks/th.hook/drained")
+	sh(t, "test -f /var/lib/reboot-orchestrator/hooks/th.hook/restored-after-boot")
+	if out := sh(t, "systemctl list-units --failed --plain --no-legend 'reboot-orchestrator-*'"); strings.TrimSpace(out) != "" {
+		t.Fatalf("failed units: %s", out)
+	}
+}

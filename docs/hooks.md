@@ -92,6 +92,44 @@ once it exits, so it leaves no failed unit behind. The command gets:
 | `REBOOT_ORCHESTRATOR_RESTORE` | For a restore only: `aborted` or `after-boot` (below). |
 | `STATE_DIRECTORY` | A directory of its own under `/var/lib/reboot-orchestrator/hooks/` that survives the reboot. |
 
+### The environment a command gets
+
+The command runs as a system service, not as a child of `rebootctl`, so it
+inherits nothing from the shell that started a run:
+
+- working directory `/`, stdin `/dev/null`, stdout and stderr to the
+  journal;
+- systemd's default `PATH` for services (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin`);
+- `HOME`, `USER`, `LOGNAME` and `SHELL` only with `User=`. A tool that
+  looks for its config or credentials under `$HOME` (`kubectl`, `nomad`,
+  `consul`, RabbitMQ's Erlang cookie) needs `User=`, an `EnvironmentFile=`
+  or an explicit path;
+- the variables above, plus those from `EnvironmentFile=`.
+
+A restore after a reboot runs from `reboot-orchestrator-restore.service`,
+which starts after `network-online.target` but does not wait for
+`multi-user.target`: the service the restore puts back may not be up yet,
+which is why a restore waits for it.
+
+### Trying a hook
+
+`rebootctl test-hook` runs one hook as a run would: the same transient unit,
+environment, `$STATE_DIRECTORY` and timeout. It prints `pass`,
+`temporary failure: <reason>` or `failure: <reason>` and exits 0, 75 or 1
+to match:
+
+```sh
+sudo rebootctl test-hook elasticsearch.hook                          # the drain
+sudo rebootctl test-hook elasticsearch.hook --restore                # its restore, as after an aborted attempt
+sudo rebootctl test-hook elasticsearch.hook --restore --after-boot   # as after a reboot
+```
+
+It records nothing: a drain it runs stays in effect until you run its
+restore. It does not run stop hooks, refuses a hook whose drain is pending a
+real restore (run `rebootctl restore` instead), and refuses while a run or
+a health check is in progress. A target member is named by its unit,
+`rebootctl test-hook db-ok.service`.
+
 ### Ordering
 
 Within a phase, hooks and target members run in the order their `After=` and

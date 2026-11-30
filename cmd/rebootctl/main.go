@@ -54,6 +54,7 @@ commands:
   cat <hook>
   metrics
   defer-while-active <glob>...
+  test-hook <hook> [--restore [--after-boot]]
 `
 
 func main() {
@@ -109,6 +110,7 @@ func dispatch(ctx context.Context, env *cliEnv, argv []string) int {
 		"cat":                cmdCat,
 		"metrics":            cmdMetrics,
 		"defer-while-active": cmdDeferWhileActive,
+		"test-hook":          cmdTestHook,
 	}
 	cmd, ok := cmds[argv[1]]
 	if !ok {
