@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the integration tests in a container with systemd as PID 1, per distro.
-# A second, fresh container per distro installs the .deb built by goreleaser
+# A second, fresh container per distro installs the .debs built by goreleaser
+# from a signed apt repository built with scripts/build-apt-repo.sh
 # and runs the package tests.
 # run.sh [debian12 debian13 ubuntu2404 ubuntu2604]
 set -eu
@@ -71,7 +72,17 @@ for d in $distros; do
 		case $f in dist/reboot-orchestrator_*) docker cp "$f" "$ct:/reboot-orchestrator.deb" ;; esac
 	done
 	docker cp "$out/integration.test" "$ct:/integration.test"
-	docker exec "$ct" sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y /debs/*.deb'
+	docker cp scripts/build-apt-repo.sh "$ct:/build-apt-repo.sh"
+	docker exec "$ct" sh -ec '
+		export DEBIAN_FRONTEND=noninteractive
+		gpg --batch --passphrase "" --quick-gen-key "reboot-orchestrator CI <ci@invalid>" ed25519 sign never
+		fpr=$(gpg --batch --list-keys --with-colons | awk -F: "/^fpr:/ {print \$10; exit}")
+		/build-apt-repo.sh /debs /repo "$fpr"
+		echo "deb [signed-by=/repo/reboot-orchestrator-archive-keyring.gpg] file:/repo stable main" >/etc/apt/sources.list.d/reboot-orchestrator.list
+		apt-get update 2>&1 | tee /tmp/apt-update.log
+		if grep -E "NO_PUBKEY|not signed|insecure" /tmp/apt-update.log; then echo "apt-get update warned about the repo signature" >&2; exit 1; fi
+		apt-get install -y reboot-orchestrator reboot-orchestrator-puppet reboot-orchestrator-docker reboot-orchestrator-prometheus reboot-orchestrator-logged-in-users
+	'
 	docker exec "$ct" /integration.test -test.v -test.timeout 5m -test.run "$package_tests"
 	docker rm -f "$ct" >/dev/null
 	ct=
