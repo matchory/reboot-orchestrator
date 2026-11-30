@@ -160,6 +160,12 @@ has not still does. Anyone who imported the key into a gpg keyring needs the
 revocation itself, `gpg --armor --export "$FPR"` from the offline keyring.
 The fingerprint stays the same.
 
+Rotation is a flag day: a host whose keyring lacks the new subkey stops
+verifying the repository with the first release signed by it, until it
+fetches the new keyring. So put the new keyring (`gpg --export "$FPR"` from
+the offline keyring) on hosts through configuration management before that
+release.
+
 ### Rotating the primary key
 
 If the primary key is lost or compromised, generate a new key as above,

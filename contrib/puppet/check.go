@@ -23,12 +23,12 @@ var summaryPaths = []string{
 	"var/cache/puppet/state/last_run_summary.yaml",
 }
 
-// check returns the hook's exit code and the reason for it. root is the
-// filesystem root the Puppet paths hang off.
 // maxClockSkew is how far in the future last_run may lie, so a small clock
 // correction after the run does not block.
 const maxClockSkew = 5 * time.Minute
 
+// check returns the hook's exit code and the reason for it. root is the
+// filesystem root the Puppet paths hang off.
 func check(root string, now time.Time, maxAge time.Duration) (int, string) {
 	lock, err := firstExisting(root, lockPaths)
 	if err != nil {
