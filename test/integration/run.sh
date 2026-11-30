@@ -73,13 +73,16 @@ for d in $distros; do
 	done
 	docker cp "$out/integration.test" "$ct:/integration.test"
 	docker cp scripts/build-apt-repo.sh "$ct:/build-apt-repo.sh"
+	docker cp scripts/build-apt-repo_test.sh "$ct:/build-apt-repo_test.sh"
+	docker exec "$ct" sh /build-apt-repo_test.sh
 	docker exec "$ct" sh -ec '
 		export DEBIAN_FRONTEND=noninteractive
 		gpg --batch --passphrase "" --quick-gen-key "reboot-orchestrator CI <ci@invalid>" ed25519 sign never
 		fpr=$(gpg --batch --list-keys --with-colons | awk -F: "/^fpr:/ {print \$10; exit}")
 		/build-apt-repo.sh /debs /repo "$fpr"
 		echo "deb [signed-by=/repo/reboot-orchestrator-archive-keyring.gpg] file:/repo stable main" >/etc/apt/sources.list.d/reboot-orchestrator.list
-		apt-get update 2>&1 | tee /tmp/apt-update.log
+		apt-get update >/tmp/apt-update.log 2>&1 || { cat /tmp/apt-update.log; exit 1; }
+		cat /tmp/apt-update.log
 		if grep -E "NO_PUBKEY|not signed|insecure" /tmp/apt-update.log; then echo "apt-get update warned about the repo signature" >&2; exit 1; fi
 		apt-get install -y reboot-orchestrator reboot-orchestrator-puppet reboot-orchestrator-docker reboot-orchestrator-prometheus reboot-orchestrator-logged-in-users
 	'
