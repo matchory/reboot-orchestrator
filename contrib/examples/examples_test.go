@@ -421,3 +421,37 @@ func TestESDrainNeverPrintsCredentials(t *testing.T) {
 		t.Errorf("exit %d, reason %q", res.code, res.reason)
 	}
 }
+
+func TestESPasswordWithQuoteAndBackslash(t *testing.T) {
+	needTools(t)
+	var user, pass string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, _ = r.BasicAuth()
+		fmt.Fprint(w, `{"status":"yellow"}`)
+	}))
+	defer srv.Close()
+	const pw = `p"a\ss`
+	url := strings.Replace(srv.URL, "http://", "http://user:"+pw+"@", 1)
+	runScript(t, "elasticsearch.sh", "drain", t.TempDir(), esEnv(url)...)
+	if user != "user" || pass != pw {
+		t.Errorf("server saw %q:%q", user, pass)
+	}
+}
+
+func TestESURLWithControlCharacterRejected(t *testing.T) {
+	needTools(t)
+	res := runScript(t, "elasticsearch.sh", "drain", t.TempDir(), esEnv("http://u:secret@127.0.0.1:1/\nproxy = \"x\"")...)
+	if res.code != 1 || res.reason == "" || strings.Contains(res.reason, "secret") || strings.Contains(res.reason, "proxy") {
+		t.Errorf("exit %d, reason %q", res.code, res.reason)
+	}
+}
+
+func TestESBadPollSettingRejected(t *testing.T) {
+	needTools(t)
+	for _, env := range []string{"ES_POLL_INTERVAL=0", "ES_POLL_INTERVAL=x", "ES_REJOIN_TIMEOUT=-5"} {
+		res := runScript(t, "elasticsearch.sh", "restore", t.TempDir(), esEnv("http://127.0.0.1:1", env)...)
+		if res.code != 1 || !strings.Contains(res.reason, strings.Split(env, "=")[0]) {
+			t.Errorf("%s: exit %d, reason %q", env, res.code, res.reason)
+		}
+	}
+}

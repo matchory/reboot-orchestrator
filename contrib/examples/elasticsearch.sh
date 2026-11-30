@@ -21,6 +21,7 @@ finish() {
 
 [ -n "${ES_URL:-}" ] || finish 1 "ES_URL is not set"
 case "$ES_URL" in
+*[[:cntrl:]]*) finish 1 "ES_URL contains a control character" ;;
 *://*) ;;
 *) finish 1 "ES_URL needs a scheme (http:// or https://)" ;;
 esac
@@ -33,13 +34,15 @@ where=${where##*@}
 where="${base%%://*}://${where%%/*}"
 
 # The URL, userinfo included, goes to curl on stdin: argv is world-readable in
-# /proc. printf is a shell builtin, so it never shows up there either.
+# /proc. printf is a shell builtin, so it never shows up there either. Quotes
+# and backslashes are escaped for the config syntax.
 es() {
 	t=$1
 	shift
 	path=$1
 	shift
-	printf 'url = "%s"\n' "$base$path" | curl --config - -sf --max-time "$t" "$@"
+	url=$(printf '%s' "$base$path" | sed 's/\\/\\\\/g; s/"/\\"/g')
+	printf 'url = "%s"\n' "$url" | curl --config - -sf --max-time "$t" "$@"
 }
 
 json='Content-Type: application/json'
@@ -85,6 +88,12 @@ drain)
 	;;
 restore)
 	node=${ES_NODE_NAME:-$(hostname)}
+	case "${ES_POLL_INTERVAL:-5}" in
+	*[!0-9]* | 0*) finish 1 "ES_POLL_INTERVAL must be a positive integer" ;;
+	esac
+	case "${ES_REJOIN_TIMEOUT:-300}" in
+	*[!0-9]* | 0*) finish 1 "ES_REJOIN_TIMEOUT must be a positive integer" ;;
+	esac
 	interval=${ES_POLL_INTERVAL:-5}
 	attempts=$((${ES_REJOIN_TIMEOUT:-300} / interval))
 	i=0
