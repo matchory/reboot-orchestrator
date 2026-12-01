@@ -11,20 +11,6 @@ finish() {
 	exit "$1"
 }
 
-# wait_until <reason> <command...>: retry the command every WAIT_POLL seconds
-# (default 5) until it succeeds; after WAIT_TIMEOUT seconds (default 300), fail.
-wait_until() {
-	reason=$1
-	shift
-	deadline=$(($(date +%s) + ${WAIT_TIMEOUT:-300}))
-	until "$@" >/dev/null 2>&1; do
-		[ "$(date +%s)" -lt "$deadline" ] || finish 1 "$reason after ${WAIT_TIMEOUT:-300}s"
-		sleep "${WAIT_POLL:-5}"
-	done
-}
-
-# After an aborted attempt the host never went down: nothing to wait for.
-after_boot() { [ "${REBOOT_ORCHESTRATOR_RESTORE:-after-boot}" = after-boot ]; }
 case "${1:-}" in
 check)
 	members=$(etcdctl member list -w json) || finish 1 "cannot list etcd members"

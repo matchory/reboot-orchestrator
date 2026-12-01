@@ -35,6 +35,8 @@ Try them before a real reboot: [`rebootctl test-hook`](../guides/write-a-hook.md
 
 It defers while any partition is under-replicated or under its min ISR, usually because a broker that rebooted earlier is still catching up, so brokers reboot one after another without overlapping. A broker that can't be asked blocks the reboot.
 
+It cannot keep a topic whose replication factor equals its `min.insync.replicas` writable with `acks=all` while the broker is down: every partition with a replica here drops below its min ISR until the broker is back. Give such topics a replication factor one above their min ISR.
+
 ## Adjust
 
 Set `KAFKA_BOOTSTRAP_SERVER`, and `KAFKA_TOPICS` if `kafka-topics.sh` isn't on `PATH` (it is in `/opt/kafka/bin` in many installs). Give the brokers one [lock group](one-host-per-cluster.md). Kafka's own controlled shutdown moves partition leadership when the broker stops; nothing more is needed.

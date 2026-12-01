@@ -24,8 +24,6 @@ wait_until() {
 	done
 }
 
-# After an aborted attempt the host never went down: nothing to wait for.
-after_boot() { [ "${REBOOT_ORCHESTRATOR_RESTORE:-after-boot}" = after-boot ]; }
 
 # Present when an operator had drained the node before the drain: the restore
 # then leaves it drained.
@@ -41,7 +39,7 @@ drain)
 	consul maint -enable -reason reboot-orchestrator || finish 1 "consul maint -enable failed"
 	;;
 restore)
-	if after_boot; then wait_until "consul agent not up" consul members; fi
+	wait_until "consul agent not up" consul members
 	# The marker stays: a restore may run twice, and the next drain clears it
 	# once the operator has undrained the node.
 	[ ! -e "$marker" ] || exit 0

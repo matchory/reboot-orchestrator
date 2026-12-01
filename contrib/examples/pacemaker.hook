@@ -3,5 +3,5 @@ Description=Put this Pacemaker node into standby
 Phase=drain
 ExecStart=/usr/local/libexec/pacemaker.sh drain
 ExecRestore=/usr/local/libexec/pacemaker.sh restore
-TimeoutSec=15min
+TimeoutSec=20min
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/pacemaker.env

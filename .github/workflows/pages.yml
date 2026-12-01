@@ -41,6 +41,12 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Every build but a pull request's builds the default branch's tip: a
+    # newer one cancels an older one, which could otherwise finish last and
+    # deploy an older site over a newer one.
+    concurrency:
+      group: pages-build-${{ github.event_name == 'pull_request' && github.ref || 'site' }}
+      cancel-in-progress: true
     defaults:
       run:
         working-directory: website

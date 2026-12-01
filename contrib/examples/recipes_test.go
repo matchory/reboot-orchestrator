@@ -11,7 +11,6 @@ import (
 	"github.com/matchory/reboot-orchestrator/internal/unitfile"
 )
 
-
 var (
 	iniBlock    = regexp.MustCompile("(?s)```ini\n(.*?)```")
 	exampleLink = regexp.MustCompile(`\]\(\.\./\.\./contrib/examples/([^)#]+)\)`)

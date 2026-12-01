@@ -1,8 +1,8 @@
 #!/bin/sh
 # Patroni member, through its REST API. check: every member runs or streams,
 # no replica lags more than PATRONI_MAX_LAG bytes (default 1048576). drain: if
-# this member leads, switch the leader away and wait. restore: after a reboot,
-# wait until the member runs and, as a replica, streams. Needs curl and jq.
+# this member leads, switch the leader away and wait. restore: wait until the
+# member runs and, as a replica, streams. Needs curl and jq.
 # Settings: PATRONI_URL (default http://127.0.0.1:8008); WAIT_TIMEOUT,
 # WAIT_POLL. A REST API that requires authentication needs that added to curl.
 set -u
@@ -26,14 +26,12 @@ wait_until() {
 	done
 }
 
-# After an aborted attempt the host never went down: nothing to wait for.
-after_boot() { [ "${REBOOT_ORCHESTRATOR_RESTORE:-after-boot}" = after-boot ]; }
 url=${PATRONI_URL:-http://127.0.0.1:8008}
 get() { curl -fsS --max-time 10 "$url$1"; }
 
 not_leader() {
 	role=$(get /patroni | jq -r .role) || return 1
-	[ -n "$role" ] && [ "$role" != primary ] && [ "$role" != master ]
+	[ -n "$role" ] && [ "$role" != primary ] && [ "$role" != master ] && [ "$role" != standby_leader ]
 }
 
 member_up() {
@@ -62,15 +60,20 @@ drain)
 	esac
 	name=$(printf '%s' "$me" | jq -r .patroni.name)
 	code=$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-		-d "{\"leader\":\"$name\"}" "$url/switchover") || finish 1 "cannot reach $url"
+		-d "{\"leader\":\"$name\"}" "$url/switchover") || {
+		# 28: no answer in time. Patroni may still be switching over; the next
+		# run finds this member a replica, or the switchover refused.
+		[ $? -eq 28 ] && finish 75 "switchover not answered within 60s"
+		finish 1 "cannot reach $url"
+	}
 	# Refused: no healthy candidate right now, or a switchover is running.
 	[ "$code" = 200 ] || finish 75 "switchover refused (HTTP $code)"
 	wait_until "$name still leads" not_leader
 	;;
 restore)
-	# The leader stays where the switchover put it; after an aborted attempt
-	# nothing went down.
-	if after_boot; then wait_until "patroni member not up" member_up; fi
+	# The leader stays where the switchover put it. Wait for the member also
+	# after an aborted attempt: the runner may have just restarted it.
+	wait_until "patroni member not up" member_up
 	;;
 *) finish 1 "usage: patroni.sh check|drain|restore" ;;
 esac

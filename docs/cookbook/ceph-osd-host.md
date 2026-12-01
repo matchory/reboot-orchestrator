@@ -48,4 +48,4 @@ Try them before a real reboot: [`rebootctl test-hook`](../guides/write-a-hook.md
 
 ## Adjust
 
-The hooks run `ceph` on the host; on a cephadm host without the host CLI, install `ceph-common` or call `cephadm shell -- ceph` in the script. Without it the hooks fail and hold the reboot. The `ceph` command needs a key that may set flags: set `CEPH_ARGS` (for example `--id reboot`) in `/etc/reboot-orchestrator/contrib/ceph.env`. `WAIT_TIMEOUT` bounds the wait for `HEALTH_OK`; keep it below the drain timeout.
+The hooks run `ceph` on the host; on a cephadm host without the host CLI, install `ceph-common` or call `cephadm shell -- ceph` in the script. Without it the hooks fail and hold the reboot. The `ceph` command needs a key that may set flags: set `CEPH_ARGS` (for example `--id reboot`) in `/etc/reboot-orchestrator/contrib/ceph.env`. `WAIT_TIMEOUT` bounds each of the restore's two waits, for `ceph health` to answer and then for `HEALTH_OK`; keep it below half the drain timeout.

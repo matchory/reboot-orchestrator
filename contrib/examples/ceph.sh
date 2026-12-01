@@ -25,8 +25,6 @@ wait_until() {
 	done
 }
 
-# After an aborted attempt the host never went down: nothing to wait for.
-after_boot() { [ "${REBOOT_ORCHESTRATOR_RESTORE:-after-boot}" = after-boot ]; }
 
 # Present when an operator had drained the node before the drain: the restore
 # then leaves it drained.
@@ -54,7 +52,7 @@ drain)
 	ceph osd set noout || finish 1 "ceph osd set noout failed"
 	;;
 restore)
-	if after_boot; then wait_until "ceph cluster not up" ceph health; fi
+	wait_until "ceph cluster not up" ceph health
 	# The marker stays: a restore may run twice, and the next drain clears it
 	# once the operator has undrained the node.
 	[ ! -e "$marker" ] || exit 0

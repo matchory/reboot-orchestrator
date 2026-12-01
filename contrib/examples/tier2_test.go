@@ -74,7 +74,9 @@ func (f *fake) calls() []string {
 	return strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' })
 }
 
-func (f *fake) called(argv ...string) bool { return slices.Contains(f.calls(), strings.Join(argv, " ")) }
+func (f *fake) called(argv ...string) bool {
+	return slices.Contains(f.calls(), strings.Join(argv, " "))
+}
 
 func (f *fake) count(argv ...string) int {
 	n := 0
@@ -244,15 +246,13 @@ func TestTier2RestoreWaitsForService(t *testing.T) {
 	})
 }
 
-func TestTier2AbortedRestoreDoesNotWait(t *testing.T) {
+// After an aborted attempt the runner may have just restarted the service,
+// so the restore waits for it there too.
+func TestTier2AbortedRestoreWaits(t *testing.T) {
 	each(t, func(t *testing.T, d cliDrain) {
 		f := newFake(t, d.cmds...)
-		f.answer(0, "", d.restore...)
-		if d.name == "Ceph" {
-			d.up(f) // the health wait after unsetting noout
-		}
 		r := f.run(d.script, "restore", t.TempDir(), "WAIT_POLL=0.05", "WAIT_TIMEOUT=1", "REBOOT_ORCHESTRATOR_RESTORE=aborted")
-		if r.code != 0 || !f.called(d.restore...) {
+		if r.code != 1 || !strings.Contains(r.reason, "not up") || f.called(d.restore...) {
 			t.Fatalf("%+v, calls %q", r, f.calls())
 		}
 	})
@@ -326,6 +326,7 @@ func etcdMembers(n int, learners int) string {
 }
 
 func TestEtcd(t *testing.T) {
+	needTools(t)
 	healthy := `[{"endpoint":"a","health":true},{"endpoint":"b","health":true},{"endpoint":"c","health":true}]`
 	for _, c := range []struct {
 		name          string
@@ -421,6 +422,7 @@ func (p *fakePatroni) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 const patroniHealthy = `{"members":[{"name":"pg-1","role":"leader","state":"running","lag":0},{"name":"pg-2","role":"replica","state":"streaming","lag":0},{"name":"pg-3","role":"replica","state":"streaming","lag":512}]}`
 
 func newPatroni(t *testing.T, p *fakePatroni) (*fake, []string) {
+	needTools(t)
 	srv := httptest.NewServer(p)
 	t.Cleanup(srv.Close)
 	return newFake(t), []string{"PATRONI_URL=" + srv.URL, "WAIT_POLL=0.05", "WAIT_TIMEOUT=1"}
@@ -458,6 +460,20 @@ func TestPatroniDrainSwitchesLeaderAway(t *testing.T) {
 	}
 }
 
+// A standby leader leads too: the drain waits until it has handed over.
+func TestPatroniDrainWaitsForStandbyLeader(t *testing.T) {
+	p := &fakePatroni{role: []string{"standby_leader", "standby_leader", "standby_leader", "replica"}, state: "running", switchCode: 200}
+	f, env := newPatroni(t, p)
+	if r := f.run("patroni.sh", "drain", t.TempDir(), env...); r.code != 0 || len(p.role) != 1 {
+		t.Fatalf("%+v, roles left %v", r, p.role)
+	}
+	q := &fakePatroni{role: []string{"standby_leader"}, state: "running", switchCode: 200}
+	g, env2 := newPatroni(t, q)
+	if r := g.run("patroni.sh", "drain", t.TempDir(), env2...); r.code != 1 || !strings.Contains(r.reason, "still leads") {
+		t.Fatalf("never hands over: %+v", r)
+	}
+}
+
 func TestPatroniDrainReplicaDoesNothing(t *testing.T) {
 	p := &fakePatroni{role: []string{"replica"}, state: "running"}
 	f, env := newPatroni(t, p)
@@ -485,10 +501,10 @@ func TestPatroniRestoreWaitsForStreaming(t *testing.T) {
 	if r := g.run("patroni.sh", "restore", t.TempDir(), append(env2, "REBOOT_ORCHESTRATOR_RESTORE=after-boot")...); r.code != 1 || !strings.Contains(r.reason, "not up") {
 		t.Fatalf("never streaming: %+v", r)
 	}
-	// After an aborted attempt nothing went down, and the leader stays where
-	// the switchover put it: nothing to wait for, nothing to undo.
+	// After an aborted attempt the runner may have just restarted the
+	// member, so the restore waits for it there too.
 	h, env3 := newPatroni(t, &fakePatroni{role: []string{"replica"}, state: "starting"})
-	if r := h.run("patroni.sh", "restore", t.TempDir(), append(env3, "REBOOT_ORCHESTRATOR_RESTORE=aborted")...); r.code != 0 {
+	if r := h.run("patroni.sh", "restore", t.TempDir(), append(env3, "REBOOT_ORCHESTRATOR_RESTORE=aborted")...); r.code != 1 || !strings.Contains(r.reason, "not up") {
 		t.Fatalf("aborted: %+v", r)
 	}
 }

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Puts a Pacemaker node into standby before a reboot, so its resources move,
 # and back after. Settings: PCS_WAIT, seconds pcs waits for resources to move
-# (default 600); WAIT_TIMEOUT, WAIT_POLL.
+# (default 600); WAIT_TIMEOUT, WAIT_POLL. The restore waits WAIT_TIMEOUT for
+# the cluster stack, then PCS_WAIT: keep the sum below the hook's TimeoutSec=.
 set -u
 
 # finish <code> <reason>: the reason becomes the run's reason.
@@ -23,8 +24,6 @@ wait_until() {
 	done
 }
 
-# After an aborted attempt the host never went down: nothing to wait for.
-after_boot() { [ "${REBOOT_ORCHESTRATOR_RESTORE:-after-boot}" = after-boot ]; }
 
 # Present when an operator had drained the node before the drain: the restore
 # then leaves it drained.
@@ -43,7 +42,7 @@ drain)
 	pcs node standby --wait="${PCS_WAIT:-600}" || finish 1 "pcs node standby failed"
 	;;
 restore)
-	if after_boot; then wait_until "pacemaker not up" crm_mon -1; fi
+	wait_until "pacemaker not up" crm_mon -1
 	# The marker stays: a restore may run twice, and the next drain clears it
 	# once the operator has undrained the node.
 	[ ! -e "$marker" ] || exit 0

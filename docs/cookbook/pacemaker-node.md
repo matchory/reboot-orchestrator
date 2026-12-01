@@ -15,7 +15,7 @@ Description=Put this Pacemaker node into standby
 Phase=drain
 ExecStart=/usr/local/libexec/pacemaker.sh drain
 ExecRestore=/usr/local/libexec/pacemaker.sh restore
-TimeoutSec=15min
+TimeoutSec=20min
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/pacemaker.env
 ```
 
@@ -35,7 +35,7 @@ Try them before a real reboot: [`rebootctl test-hook`](../guides/write-a-hook.md
 
 ## Why it's safe
 
-`pcs node standby --wait` returns once the resources have moved, or fails after `PCS_WAIT` seconds. A node an operator put into standby stays there. After a reboot the restore waits for the cluster stack to answer, then takes the node out of standby.
+`pcs node standby --wait` returns once the resources have moved, or fails after `PCS_WAIT` seconds. A node an operator put into standby stays there. After a reboot the restore waits for the cluster stack to answer, then takes the node out of standby. The two waits add up, `WAIT_TIMEOUT` and `PCS_WAIT`: keep their sum below the hook's `TimeoutSec=` (20 minutes), or the restore is killed first.
 
 ## Adjust
 
