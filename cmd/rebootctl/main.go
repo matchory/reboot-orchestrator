@@ -1,4 +1,4 @@
-// Command reboot-orchestrator reboots systemd hosts safely; it is also the
+// Command rebootctl reboots systemd hosts safely; it is also the
 // systemd generator of the maintenance-window timer.
 package main
 
@@ -39,7 +39,7 @@ type cliEnv struct {
 	JournalSend func(msg string, fields map[string]string, failed bool) error
 }
 
-const usage = `usage: reboot-orchestrator <command> [args]
+const usage = `usage: rebootctl <command> [args]
 
 commands:
   run [--dry-run] [--ignore-maintenance-window]
@@ -54,6 +54,7 @@ commands:
   cat <hook>
   metrics
   defer-while-active <glob>...
+  test-hook <hook> [--restore [--after-boot]]
 `
 
 func main() {
@@ -109,10 +110,11 @@ func dispatch(ctx context.Context, env *cliEnv, argv []string) int {
 		"cat":                cmdCat,
 		"metrics":            cmdMetrics,
 		"defer-while-active": cmdDeferWhileActive,
+		"test-hook":          cmdTestHook,
 	}
 	cmd, ok := cmds[argv[1]]
 	if !ok {
-		fmt.Fprintf(env.Stderr, "reboot-orchestrator: unknown command %q\n%s", argv[1], usage)
+		fmt.Fprintf(env.Stderr, "rebootctl: unknown command %q\n%s", argv[1], usage)
 		return 2
 	}
 	return cmd(ctx, env, argv[2:])
@@ -120,7 +122,7 @@ func dispatch(ctx context.Context, env *cliEnv, argv []string) int {
 
 // parseFlags returns the exit code to stop with, or -1 to carry on.
 func parseFlags(env *cliEnv, name string, args []string, define func(*flag.FlagSet)) (*flag.FlagSet, int) {
-	fs := flag.NewFlagSet("reboot-orchestrator "+name, flag.ContinueOnError)
+	fs := flag.NewFlagSet("rebootctl "+name, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	define(fs)
 	if err := fs.Parse(args); err != nil {
@@ -159,7 +161,7 @@ func parseNoArgs(env *cliEnv, name string, args []string) int {
 		return code
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(env.Stderr, "reboot-orchestrator %s: unexpected argument %q\n", name, fs.Arg(0))
+		fmt.Fprintf(env.Stderr, "rebootctl %s: unexpected argument %q\n", name, fs.Arg(0))
 		return 2
 	}
 	return -1

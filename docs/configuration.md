@@ -12,8 +12,8 @@ Uncomment what you change, or leave the file alone and use a drop-in.
 Check a configuration before relying on it:
 
 ```sh
-sudo reboot-orchestrator verify            # the merged config and every hook
-sudo reboot-orchestrator verify my.conf    # one file on its own
+sudo rebootctl verify            # the merged config and every hook
+sudo rebootctl verify my.conf    # one file on its own
 ```
 
 Unknown keys and values that do not parse are errors. A `run` with an

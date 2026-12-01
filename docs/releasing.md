@@ -18,8 +18,10 @@ released.
    versions. [`scripts/build-apt-repo.sh`](../scripts/build-apt-repo.sh) writes
    `pool/main/`, `dists/stable/` and the signed `InRelease` and `Release.gpg`,
    and exports the public key as `reboot-orchestrator-archive-keyring.gpg`.
-4. The `pages` job deploys it to GitHub Pages,
-   `https://matchory.github.io/reboot-orchestrator/`.
+4. The `pages` job deploys it to GitHub Pages under `/apt/`,
+   `https://matchory.github.io/reboot-orchestrator/apt/`. The site's root is
+   kept for the docs site, which will be built and deployed by the same
+   workflow; until then the deploy holds the apt repository alone.
 
 Versions follow semantic versioning; the package version is the tag without
 the `v`. The public API (configuration keys, the hook contract, unit, target

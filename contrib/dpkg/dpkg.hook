@@ -1,0 +1,5 @@
+[Hook]
+Description=dpkg is not running and left nothing unfinished
+Phase=precondition
+ExecStart=/usr/libexec/reboot-orchestrator/dpkg
+ConditionPathExists=/var/lib/dpkg/status

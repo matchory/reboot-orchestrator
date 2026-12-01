@@ -6,7 +6,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/reboot-orchestrator run
+ExecStart=/usr/bin/rebootctl run
 StateDirectory=reboot-orchestrator
 # /run/reboot-orchestrator also holds operator hooks and drop-ins: never removed.
 RuntimeDirectory=reboot-orchestrator

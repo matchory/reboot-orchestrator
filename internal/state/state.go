@@ -30,6 +30,8 @@ type DrainRecord struct {
 	Hook    string
 	Seq     int
 	Restore sysd.ExecSpec
+	// BootID is the boot the drain ran in; empty in records from before it was kept.
+	BootID string
 }
 
 // Outcome is how the last run ended, kept for `status` whether or not

@@ -3,7 +3,7 @@
 ## What a host is doing
 
 ```sh
-sudo reboot-orchestrator status
+sudo rebootctl status
 ```
 
 shows the timer's state, whether the host is paused (and why), whether a
@@ -12,7 +12,7 @@ restores, the last run's outcome and reason, and whether the host holds the
 fleet lock. An invalid configuration is reported first.
 
 ```sh
-sudo reboot-orchestrator run --dry-run
+sudo rebootctl run --dry-run
 ```
 
 runs every gate up to the maintenance window, preconditions included, lists
@@ -77,7 +77,7 @@ Alert rules on them are in [contrib](contrib.md#alert-rules).
 configuration the run does not know `TextfileDirectory=`, so it cannot write
 its metrics, and the hourly `metrics` stops writing too. The
 only sign is that `reboot-orchestrator-status.prom` goes stale, which
-`RebootOrchestratorMetricsStale` catches. `reboot-orchestrator verify` names
+`RebootOrchestratorMetricsStale` catches. `rebootctl verify` names
 the error.
 
 ## The fleet lock as a circuit breaker
@@ -90,7 +90,7 @@ is fixed, the next attempt passes and releases the lock by itself. To release
 it by hand, for example after deciding the host is fine:
 
 ```sh
-sudo reboot-orchestrator release-lock
+sudo rebootctl release-lock
 ```
 
 A later run on a host that still holds the lock ends `blocked` with "fleet
@@ -117,13 +117,13 @@ sudo systemctl reboot
 or undo the attempt without a reboot:
 
 ```sh
-sudo reboot-orchestrator restore
+sudo rebootctl restore
 sudo systemctl start <the stop units>
-sudo reboot-orchestrator release-lock
+sudo rebootctl release-lock
 ```
 
 The stop units are the `Unit=` of the stop hooks
-(`reboot-orchestrator cat <hook>`) and the units
+(`rebootctl cat <hook>`) and the units
 `systemctl show -p Wants reboot-orchestrator-stop.target` lists.
 
 ### A restore that can never succeed
@@ -133,14 +133,14 @@ hook or the service it drained is gone for good), every run stays `blocked`
 on "restore pending". Remove the record without running the restore:
 
 ```sh
-sudo reboot-orchestrator forget-drain <hook>
-sudo reboot-orchestrator forget-drain --all
+sudo rebootctl forget-drain <hook>
+sudo rebootctl forget-drain --all
 ```
 
 What the drain took stays drained; undo it by hand if it still matters. Use
 `forget-drain` only when the restore cannot work. When it merely failed (the
 service was slow, the cluster was busy), fix the cause and run
-`reboot-orchestrator restore` or let `reboot-orchestrator-restore.service`
+`rebootctl restore` or let `reboot-orchestrator-restore.service`
 retry.
 
 ### A lock that cannot be released through the server
@@ -150,7 +150,7 @@ local record. When the server cannot be asked (it is gone, `[FleetLock] URL=`
 was removed, the configuration is invalid), clear only the local record:
 
 ```sh
-sudo reboot-orchestrator release-lock --forget
+sudo rebootctl release-lock --forget
 ```
 
 It warns that a server-side lock, if any, stays held; release that slot on

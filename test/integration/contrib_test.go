@@ -27,21 +27,29 @@ func TestLoggedInUsersNoSessions(t *testing.T) {
 // installed beside the core one.
 
 func TestContribHooksInstalled(t *testing.T) {
-	for _, n := range []string{"puppet", "docker", "prometheus-alerts", "logged-in-users"} {
+	for _, n := range []string{"puppet", "docker", "prometheus-alerts", "logged-in-users", "dpkg", "storage", "alertmanager-silence", "rabbitmq", "elasticsearch"} {
 		sh(t, "test -f /usr/lib/reboot-orchestrator/hooks/"+n+".hook")
 		sh(t, "test -x /usr/libexec/reboot-orchestrator/"+n)
 	}
+	// The rabbitmq helper serves a second hook.
+	sh(t, "test -f /usr/lib/reboot-orchestrator/hooks/rabbitmq-drain.hook")
 }
 
 func TestContribDryRunListsHooks(t *testing.T) {
 	sh(t, "touch /run/reboot-required")
 	t.Cleanup(func() { os.Remove("/run/reboot-required") })
 	// Exit status is not zero: the puppet hook blocks, the container has no Puppet.
-	out := shOut("reboot-orchestrator run --dry-run --ignore-maintenance-window")
+	out := shOut("rebootctl run --dry-run --ignore-maintenance-window")
 	for _, want := range []string{
 		"  puppet.hook — Puppet's last run is fresh and clean",
 		"  docker.hook — ",
 		"  logged-in-users.hook — ",
+		"  skipped: elasticsearch.hook (ConditionPathExists=/etc/reboot-orchestrator/contrib/elasticsearch.env)",
+		"  skipped: rabbitmq.hook (ConditionPathExists=/usr/sbin/rabbitmq-upgrade)",
+		"  skipped: rabbitmq-drain.hook (ConditionPathExists=/usr/sbin/rabbitmq-upgrade)",
+		"  skipped: alertmanager-silence.hook (ConditionPathExists=/etc/reboot-orchestrator/contrib/alertmanager-silence.env)",
+		"  storage.hook — No RAID or ZFS rebuild is running and nothing is degraded",
+		"  dpkg.hook — dpkg is not running and left nothing unfinished",
 		"  skipped: prometheus-alerts.hook (ConditionPathExists=/etc/reboot-orchestrator/contrib/prometheus-alerts.env)",
 	} {
 		if !strings.Contains(out, want) {
@@ -55,7 +63,7 @@ func TestContribDryRunListsHooks(t *testing.T) {
 }
 
 func TestVerifyWithContrib(t *testing.T) {
-	if got := strings.TrimSpace(sh(t, "reboot-orchestrator verify")); got != "ok" {
+	if got := strings.TrimSpace(sh(t, "rebootctl verify")); got != "ok" {
 		t.Fatalf("verify printed %q", got)
 	}
 }

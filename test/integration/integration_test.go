@@ -1,7 +1,7 @@
 //go:build integration
 
 // Package integration runs inside a container with systemd as PID 1, as root,
-// with the binary installed at /usr/bin/reboot-orchestrator (see run.sh).
+// with the binary installed at /usr/bin/rebootctl (see run.sh).
 package integration
 
 import (
@@ -88,7 +88,7 @@ func noProcess(t *testing.T, pattern string) {
 func dryRun(t *testing.T) string {
 	t.Helper()
 	writeFile(t, "/run/reboot-required", "")
-	out, err := exec.Command("/usr/bin/reboot-orchestrator", "run", "--dry-run", "--ignore-maintenance-window").CombinedOutput()
+	out, err := exec.Command("/usr/bin/rebootctl", "run", "--dry-run", "--ignore-maintenance-window").CombinedOutput()
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, out)
 	}
@@ -453,4 +453,51 @@ func TestNotShuttingDown(t *testing.T) {
 	if down, err := newSys(t).ShuttingDown(context.Background()); err != nil || down {
 		t.Fatalf("shutting down = %v, %v", down, err)
 	}
+}
+
+func TestTestHookDrainAndRestore(t *testing.T) {
+	writeFile(t, "/etc/reboot-orchestrator/hooks/th.hook", `[Hook]
+Phase=drain
+ExecStart=/bin/sh -c 'touch "$STATE_DIRECTORY/drained"'
+ExecRestore=/bin/sh -c 'touch "$STATE_DIRECTORY/restored-$REBOOT_ORCHESTRATOR_RESTORE"'
+`)
+	t.Cleanup(func() {
+		os.Remove("/etc/reboot-orchestrator/hooks/th.hook")
+		os.RemoveAll("/var/lib/reboot-orchestrator/hooks/th.hook")
+	})
+	if out := sh(t, "rebootctl test-hook th.hook"); !strings.Contains(out, "drain in effect") {
+		t.Fatalf("drain: %s", out)
+	}
+	sh(t, "rebootctl test-hook th.hook --restore --after-boot")
+	sh(t, "test -f /var/lib/reboot-orchestrator/hooks/th.hook/drained")
+	sh(t, "test -f /var/lib/reboot-orchestrator/hooks/th.hook/restored-after-boot")
+	if out := sh(t, "systemctl list-units --failed --plain --no-legend 'reboot-orchestrator-*'"); strings.TrimSpace(out) != "" {
+		t.Fatalf("failed units: %s", out)
+	}
+}
+
+// The images have no Python; skeleton.py runs in the unit tests.
+func TestSkeletonsThroughTestHook(t *testing.T) {
+	writeFile(t, "/tmp/skeleton-svc/service", `#!/bin/sh
+d=$(dirname "$0")
+case $1 in
+is-drained) [ -e "$d/drained" ] ;;
+is-up) true ;;
+drain) touch "$d/drained" ;;
+undrain) rm -f "$d/drained" ;;
+esac
+`)
+	sh(t, "chmod 755 /tmp/skeleton-svc/service && install -D -m 0755 /examples/skeleton.sh /usr/local/libexec/skeleton")
+	writeFile(t, "/etc/reboot-orchestrator/contrib/skeleton.env", "SKELETON_SERVICE=/tmp/skeleton-svc/service\nSKELETON_POLL=1\n")
+	sh(t, "install -m 0644 /examples/skeleton.hook /etc/reboot-orchestrator/hooks/skeleton.hook")
+	t.Cleanup(func() {
+		os.Remove("/etc/reboot-orchestrator/hooks/skeleton.hook")
+		os.RemoveAll("/var/lib/reboot-orchestrator/hooks/skeleton.hook")
+		os.Remove("/usr/local/libexec/skeleton")
+		os.RemoveAll("/tmp/skeleton-svc")
+	})
+	sh(t, "rebootctl test-hook skeleton.hook")
+	sh(t, "test -e /tmp/skeleton-svc/drained")
+	sh(t, "rebootctl test-hook skeleton.hook --restore --after-boot")
+	sh(t, "test ! -e /tmp/skeleton-svc/drained")
 }

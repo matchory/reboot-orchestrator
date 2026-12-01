@@ -1,0 +1,8 @@
+[Hook]
+Description=Drain this Elasticsearch node
+Phase=drain
+ExecStart=/usr/libexec/reboot-orchestrator/elasticsearch drain
+ExecRestore=/usr/libexec/reboot-orchestrator/elasticsearch restore
+TimeoutSec=30min
+ConditionPathExists=/etc/reboot-orchestrator/contrib/elasticsearch.env
+EnvironmentFile=/etc/reboot-orchestrator/contrib/elasticsearch.env

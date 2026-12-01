@@ -7,7 +7,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 distros=${*:-debian12 debian13 ubuntu2404 ubuntu2604}
-package_tests='^(TestInstallLeavesTimerDisabled|TestGeneratorDropinPresent|TestTimerEnableShowsNextElapse|TestVerifyCleanInstall|TestRestoreAndHealthCheckDoNotDelayBoot|TestReinstallKeepsOperatorState|TestRemoveRefusedWhileRunInProgress|TestRemoveCleansUp|TestReinstallAfterRemoveRestoresState|TestContribHooksInstalled|TestContribDryRunListsHooks|TestVerifyWithContrib)$'
+package_tests='^(TestInstallLeavesTimerDisabled|TestGeneratorDropinPresent|TestTimerEnableShowsNextElapse|TestVerifyCleanInstall|TestRestoreAndHealthCheckDoNotDelayBoot|TestReinstallKeepsOperatorState|TestRemoveRefusedWhileRunInProgress|TestRemoveCleansUp|TestReinstallAfterRemoveRestoresState|TestContribHooksInstalled|TestContribDryRunListsHooks|TestVerifyWithContrib|TestCommandIsRebootctl)$'
 arch=$(docker version --format '{{.Server.Arch}}')
 out=$(mktemp -d)
 ct=
@@ -27,7 +27,7 @@ GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --sn
 debs=$(ls dist/*_"$arch".deb)
 
 export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"
-go build -o "$out/reboot-orchestrator" ./cmd/reboot-orchestrator
+go build -o "$out/rebootctl" ./cmd/rebootctl
 go build -o "$out/logged-in-users" ./contrib/logged-in-users
 go test -c -tags integration -o "$out/integration.test" ./test/integration
 
@@ -56,9 +56,10 @@ for d in $distros; do
 	echo "=== $d"
 	docker build -q -t "reboot-orchestrator-it:$d" -f "test/integration/Dockerfile.$d" test/integration >/dev/null
 	boot "$d"
-	docker cp "$out/reboot-orchestrator" "$ct:/usr/bin/reboot-orchestrator"
+	docker cp "$out/rebootctl" "$ct:/usr/bin/rebootctl"
 	docker exec "$ct" mkdir -p /usr/libexec/reboot-orchestrator
 	docker cp "$out/logged-in-users" "$ct:/usr/libexec/reboot-orchestrator/logged-in-users"
+	docker cp contrib/examples "$ct:/examples"
 	docker cp "$out/integration.test" "$ct:/integration.test"
 	docker exec "$ct" /integration.test -test.v -test.timeout 5m -test.skip "$package_tests"
 	docker rm -f "$ct" >/dev/null
@@ -97,7 +98,7 @@ for d in $distros; do
 		apt-get update >/tmp/apt-update.log 2>&1 || { cat /tmp/apt-update.log; exit 1; }
 		cat /tmp/apt-update.log
 		if grep -E "NO_PUBKEY|not signed|insecure" /tmp/apt-update.log; then echo "apt-get update warned about the repo signature" >&2; exit 1; fi
-		apt-get install -y reboot-orchestrator reboot-orchestrator-puppet reboot-orchestrator-docker reboot-orchestrator-prometheus reboot-orchestrator-logged-in-users
+		apt-get install -y reboot-orchestrator reboot-orchestrator-puppet reboot-orchestrator-docker reboot-orchestrator-prometheus reboot-orchestrator-logged-in-users reboot-orchestrator-dpkg reboot-orchestrator-storage reboot-orchestrator-alertmanager-silence reboot-orchestrator-rabbitmq reboot-orchestrator-elasticsearch
 	'
 	docker exec "$ct" /integration.test -test.v -test.timeout 5m -test.run "$package_tests"
 	docker rm -f "$ct" >/dev/null

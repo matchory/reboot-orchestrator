@@ -95,7 +95,7 @@ func (r *Runner) commit(ctx context.Context, rn *run, cfg config.Config, drains,
 			abort(nil)
 			return stop, Report{Failed, fmt.Sprintf("drain %s: %v", h.Name, err)}
 		}
-		rec := state.DrainRecord{Hook: h.Name, Seq: i, Restore: x.Spec(h, "restore")}
+		rec := state.DrainRecord{Hook: h.Name, Seq: i, Restore: x.Spec(h, "restore"), BootID: bootID}
 		if err := st.AddDrain(rec); err != nil {
 			abort(nil)
 			return stop, Report{Failed, fmt.Sprintf("drain %s: recording: %v", h.Name, err)}

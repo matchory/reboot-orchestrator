@@ -38,6 +38,13 @@ func isEnabled(t *testing.T, unit string) string {
 	return strings.TrimSpace(shOut("systemctl is-enabled " + unit + " 2>/dev/null || true"))
 }
 
+func TestCommandIsRebootctl(t *testing.T) {
+	sh(t, "test -x /usr/bin/rebootctl")
+	if err := exec.Command("test", "-e", "/usr/bin/reboot-orchestrator").Run(); err == nil {
+		t.Error("/usr/bin/reboot-orchestrator still exists")
+	}
+}
+
 func TestInstallLeavesTimerDisabled(t *testing.T) {
 	for unit, want := range map[string]string{
 		"reboot-orchestrator.timer":                "disabled",
@@ -80,7 +87,7 @@ func TestTimerEnableShowsNextElapse(t *testing.T) {
 }
 
 func TestVerifyCleanInstall(t *testing.T) {
-	if got := strings.TrimSpace(sh(t, "reboot-orchestrator verify")); got != "ok" {
+	if got := strings.TrimSpace(sh(t, "rebootctl verify")); got != "ok" {
 		t.Fatalf("verify printed %q", got)
 	}
 }
