@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -98,7 +99,13 @@ func (s *Store) setInt(name string, v int64) error {
 
 func (s *Store) ConsecutiveUnsuccessful() (int, error) {
 	v, err := s.getInt("consecutive_unsuccessful")
-	return int(v), err
+	if err != nil {
+		return 0, err
+	}
+	if v < 0 || v > math.MaxInt32 {
+		return 0, fmt.Errorf("state file consecutive_unsuccessful: %d out of range", v)
+	}
+	return int(v), nil
 }
 
 func (s *Store) SetConsecutiveUnsuccessful(n int) error {
