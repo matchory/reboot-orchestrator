@@ -131,7 +131,14 @@ func drain(ctx context.Context, s settings, stateDir string) (int, string) {
 func restore(ctx context.Context, s settings, stateDir string) (int, string) {
 	e := es{s, httpapi.Endpoint(s.URL)}
 	deadline := time.Now().Add(s.RejoinTimeout)
-	for !e.nodeJoined(ctx) {
+	for {
+		joined, err := e.nodeJoined(ctx)
+		if err != nil {
+			return hookexit.Fail, "cannot list the cluster's nodes from " + e.where + ": " + err.Error()
+		}
+		if joined {
+			break
+		}
 		if !time.Now().Add(s.Poll).Before(deadline) {
 			return hookexit.Fail, fmt.Sprintf("node %s has not rejoined the cluster after %s", s.Node, s.RejoinTimeout)
 		}
@@ -170,13 +177,22 @@ func restore(ctx context.Context, s settings, stateDir string) (int, string) {
 	return hookexit.Pass, ""
 }
 
-func (e es) nodeJoined(ctx context.Context) bool {
+// nodeJoined is false while the node cannot be reached or answers 5xx, as
+// it does while starting; a 4xx (bad credentials, say) will not go away by
+// waiting, so it is an error.
+func (e es) nodeJoined(ctx context.Context) (bool, error) {
 	var nodes []struct{ Name string }
 	q := url.Values{"h": {"name"}, "format": {"json"}}
-	if err := e.call(ctx, 10*time.Second, http.MethodGet, "/_cat/nodes", q, nil, &nodes); err != nil {
-		return false
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	status, err := httpapi.Client{Base: e.s.URL, HTTP: e.s.HTTP}.Do(cctx, http.MethodGet, "/_cat/nodes", q, nil, &nodes)
+	if err != nil || status/100 == 5 {
+		return false, nil
 	}
-	return slices.ContainsFunc(nodes, func(n struct{ Name string }) bool { return n.Name == e.s.Node })
+	if status/100 != 2 {
+		return false, fmt.Errorf("HTTP %d", status)
+	}
+	return slices.ContainsFunc(nodes, func(n struct{ Name string }) bool { return n.Name == e.s.Node }), nil
 }
 
 // n reads a JSON number, 0 when absent.

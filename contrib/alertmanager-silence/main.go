@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/matchory/reboot-orchestrator/contrib/internal/hookexit"
@@ -68,6 +69,10 @@ func loadSettings(getenv func(string) string, host string) (settings, error) {
 	if raw == "" {
 		// An empty list would silence every alert in the fleet.
 		return settings{}, errors.New("ALERTMANAGER_MATCHERS: required")
+	}
+	if host == "" && strings.Contains(raw, "%H") {
+		// %H would expand to "" and could match every host.
+		return settings{}, errors.New("ALERTMANAGER_MATCHERS: %H is used but the host name is unknown")
 	}
 	ms, err := parseMatchers(raw, host)
 	if err != nil {

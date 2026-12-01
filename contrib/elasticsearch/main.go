@@ -65,6 +65,9 @@ func loadSettings(getenv func(string) string, host string) (settings, error) {
 	if s.Node == "" {
 		s.Node = host
 	}
+	if s.Node == "" {
+		return settings{}, errors.New("ES_NODE_NAME: required, the host name is unknown")
+	}
 	switch getenv("REQUIRE_REPLICAS") {
 	case "", "1":
 		s.RequireReplicas = true

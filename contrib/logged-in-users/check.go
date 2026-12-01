@@ -15,7 +15,7 @@ import (
 
 const (
 	overrideFile = "run/reboot-orchestrator/allow-logged-in-users"
-	wallMessage  = "rebootctl: a reboot is pending and waits until you log out. To reboot anyway: touch /run/reboot-orchestrator/allow-logged-in-users"
+	wallMessage  = "reboot-orchestrator: a reboot is pending and waits until you log out. To reboot anyway: touch /run/reboot-orchestrator/allow-logged-in-users"
 )
 
 type session struct {

@@ -392,3 +392,39 @@ func TestESNodeNameDefaultsToHost(t *testing.T) {
 		t.Fatalf("%+v %v", s, err)
 	}
 }
+
+func TestESNodeNameRequiredWithoutHost(t *testing.T) {
+	if _, err := loadSettings(func(k string) string { return map[string]string{"ES_URL": "http://es:9200"}[k] }, ""); err == nil {
+		t.Fatal("empty node name accepted")
+	}
+}
+
+func TestESRestoreFailsAtOnceOn4xx(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	res := runES(t, "restore", t.TempDir(), esEnv(srv.URL, "ES_POLL_INTERVAL=10ms", "ES_REJOIN_TIMEOUT=1h")...)
+	if res.code != 1 || !strings.Contains(res.reason, "HTTP 401") {
+		t.Errorf("exit %d, reason %q", res.code, res.reason)
+	}
+}
+
+func TestESRestoreKeepsWaitingOn5xx(t *testing.T) {
+	var n int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if n++; n < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, `[{"name":"es-1"}]`)
+	}))
+	defer srv.Close()
+	res := runES(t, "restore", t.TempDir(), esEnv(srv.URL, "ES_POLL_INTERVAL=10ms", "ES_REJOIN_TIMEOUT=5s")...)
+	if res.code != 0 {
+		t.Errorf("exit %d, reason %q", res.code, res.reason)
+	}
+}

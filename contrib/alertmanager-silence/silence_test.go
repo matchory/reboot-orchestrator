@@ -117,7 +117,7 @@ func TestDrainCreatesSilence(t *testing.T) {
 		t.Fatalf("posts %+v", f.posts)
 	}
 	p := f.posts[0]
-	if p.ID != "" || !p.StartsAt.Equal(now) || !p.EndsAt.Equal(now.Add(2*time.Hour)) ||
+	if p.ID != "" || !p.StartsAt.Equal(now.Add(-startSkew)) || !p.EndsAt.Equal(now.Add(2*time.Hour)) ||
 		len(p.Matchers) != 1 || p.Matchers[0].Value != "web-1" || p.CreatedBy != "reboot-orchestrator" || p.Comment != "reboot of web-1" {
 		t.Fatalf("silence %+v", p)
 	}
@@ -279,5 +279,16 @@ func TestSilenceIDEscapedOnce(t *testing.T) {
 	want(t, code, reason, 0)
 	if len(f.got) != 1 || f.got[0] != "a b%" || len(f.deleted) != 1 || f.deleted[0] != "a b%" {
 		t.Fatalf("got %q deleted %q", f.got, f.deleted)
+	}
+}
+
+func TestDrainUnrecordedSilenceFailedDeleteIsReported(t *testing.T) {
+	f, srv := newAM(t)
+	f.delFail = 500
+	missing := filepath.Join(t.TempDir(), "gone")
+	code, reason := drain(t.Context(), testSettings(t, srv, f), missing, now)
+	want(t, code, reason, 1)
+	if !strings.Contains(reason, "expiring it: HTTP 500") || !strings.Contains(reason, "new-id stays active") {
+		t.Fatalf("reason %q", reason)
 	}
 }
