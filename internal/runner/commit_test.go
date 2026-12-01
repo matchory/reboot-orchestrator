@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -185,6 +186,9 @@ func TestDrainFailRestoresItself(t *testing.T) {
 	if d := e.drainHooks(); len(d) != 0 {
 		t.Fatalf("drain records %v", d)
 	}
+	if v, err := e.store().Announced(); err != nil || v != 0 {
+		t.Fatalf("announced %d %v", v, err)
+	}
 }
 
 func TestDrainTimeoutRestores(t *testing.T) {
@@ -294,15 +298,22 @@ func TestMetricsWrittenBeforeReboot(t *testing.T) {
 	if err := e.store().SetConsecutiveUnsuccessful(2); err != nil {
 		t.Fatal(err)
 	}
-	var outcome, counter string
+	var outcome, counter, lastReboot string
+	var stored int64
+	now := at(1, 30).Add(40 * time.Second).Unix()
 	e.wrap = hookedSys{Systemd: e.sys, beforeReboot: func() {
 		outcome = e.metric("reboot_orchestrator_last_outcome")
 		counter = e.metric("reboot_orchestrator_consecutive_unsuccessful_runs")
+		lastReboot = e.metric("reboot_orchestrator_last_reboot_timestamp_seconds")
+		stored, _ = e.store().LastReboot()
 	}}
 	e.run(Options{})
 	if outcome != `reboot_orchestrator_last_outcome{outcome="rebooting",reason="rebooting now"} 1` ||
 		counter != "reboot_orchestrator_consecutive_unsuccessful_runs 0" {
 		t.Fatalf("at reboot: %q %q", outcome, counter)
+	}
+	if v, err := strconv.ParseFloat(strings.TrimPrefix(lastReboot, "reboot_orchestrator_last_reboot_timestamp_seconds "), 64); stored != now || err != nil || int64(v) != now {
+		t.Fatalf("last reboot at reboot: %d %q", stored, lastReboot)
 	}
 }
 

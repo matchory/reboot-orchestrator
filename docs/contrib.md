@@ -62,6 +62,10 @@ without `dockerd` (`/usr/bin/dockerd` or `/usr/sbin/dockerd`) passes. With
 (no `docker` CLI needed); a missing socket, an error or no answer within 60
 seconds is exit 1.
 
+Only container labels count. A label under a Swarm service's
+`deploy.labels` stays on the service, so put it in the service's `labels`,
+which land on its containers.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `DOCKER_BLOCK_LABEL` | `reboot-orchestrator.block=true` | Label that blocks, `key` or `key=value`. |
