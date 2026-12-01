@@ -28,7 +28,7 @@ gpg --show-keys /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
 The fingerprint must be the release key's:
 
 ```text
-<FINGERPRINT>
+2365E8E17974F7F2F14DFD978F4ED9558B0722C0
 ```
 
 A different fingerprint means the file isn't the project's key: delete it and stop.
