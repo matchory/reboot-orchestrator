@@ -234,8 +234,13 @@ func TestTargetMemberNotOneshot(t *testing.T) {
 
 func TestOutsideWindowBlocks(t *testing.T) {
 	e := newEnv(t)
+	e.hook("x.hook", preHook)
+	e.hook("d.hook", drainHook)
 	e.clock.T = at(5, 0)
 	want(t, e.run(Options{}), Blocked, "outside the maintenance window")
+	if got := e.calls("run " + drainUnit); len(got) != 0 {
+		t.Fatalf("drain ran: %v", got)
+	}
 }
 
 func TestTempFailOutsideWindowBlocks(t *testing.T) {

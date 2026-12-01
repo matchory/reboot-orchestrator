@@ -305,6 +305,11 @@ func TestDeferWhileActive(t *testing.T) {
 	if code := e.do("defer-while-active"); code != 2 {
 		t.Errorf("no globs: exit %d", code)
 	}
+	e.sys.Active = nil
+	e.sys.ActiveErr = errors.New("bus gone")
+	if code := e.do("defer-while-active", "backup@*.service"); code != 1 {
+		t.Errorf("listing fails: exit %d", code)
+	}
 }
 
 func TestMetrics(t *testing.T) {
