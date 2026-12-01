@@ -116,6 +116,17 @@ func TestCorruptFilesError(t *testing.T) {
 	}
 }
 
+func TestConsecutiveUnsuccessfulOutOfRange(t *testing.T) {
+	// A count no run could have written is corrupt, not a count.
+	for _, v := range []string{"-1", "2147483648", "9223372036854775807"} {
+		dir := t.TempDir()
+		testutil.Must(t, os.WriteFile(filepath.Join(dir, "consecutive_unsuccessful"), []byte(v+"\n"), 0o600))
+		if n, err := (&Store{Dir: dir}).ConsecutiveUnsuccessful(); err == nil {
+			t.Errorf("%s: got %d, no error", v, n)
+		}
+	}
+}
+
 func TestUnreadableIsNotZero(t *testing.T) {
 	dir := t.TempDir()
 	// A directory where a value file belongs is unreadable, not absent.
