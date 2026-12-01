@@ -190,8 +190,12 @@ one action for both cases where it is needed:
 `aborted` when the host has not rebooted since the drain, `after-boot` when
 it has. It goes by the boot ID, so a `rebootctl restore` run by hand in the
 same boot is `aborted`, and a host that crashed in the middle of a drain is
-`after-boot`. Most restores do the same in both cases; one that should not,
-say a silence that must outlast the services' start, can tell them apart.
+`after-boot`. `aborted` does not mean the services are up: if the stop
+batch ran before the attempt was aborted, its units were started again just
+before the restores run, and may still be coming up. Most restores do the
+same in both cases, waiting for their service either way; one that should
+not, say a silence that must outlast the services' start, can tell them
+apart.
 
 So a restore must:
 

@@ -80,8 +80,9 @@ func drain(ctx context.Context, s settings, stateDir string, now time.Time) (int
 	return hookexit.Pass, ""
 }
 
-// restore ends the silence. After an aborted attempt nothing went down, so
-// it expires at once; after a reboot the services are still starting, so it
+// restore ends the silence. After an aborted attempt the host did not
+// reboot, so it expires at once (units the stop batch stopped may still be
+// starting, and may alert); after a reboot the services are still starting, so it
 // ends Grace from now instead. A silence that is gone or over needs nothing.
 func restore(ctx context.Context, s settings, stateDir, restoreCtx string, now time.Time) (int, string) {
 	path := filepath.Join(stateDir, idFile)

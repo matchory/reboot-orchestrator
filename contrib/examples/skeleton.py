@@ -72,17 +72,16 @@ def restore(marker):
     # A restore must be safe to run twice, and after a drain that did nothing
     # or failed halfway.
     #
-    # After an aborted attempt (REBOOT_ORCHESTRATOR_RESTORE=aborted) the host
-    # never went down, so the service is running. After the reboot
-    # (after-boot) the restore runs early in boot: wait for the service.
-    if os.environ.get("REBOOT_ORCHESTRATOR_RESTORE", "after-boot") == "after-boot":
-        timeout = float(os.environ.get("SKELETON_UP_TIMEOUT", "300"))
-        poll = float(os.environ.get("SKELETON_POLL", "5"))
-        deadline = time.monotonic() + timeout
-        while not service_is_up():
-            if time.monotonic() >= deadline:
-                finish(1, f"service not up after {timeout:g}s")
-            time.sleep(poll)
+    # Wait for the service in both contexts: after the reboot the restore runs
+    # early in boot, and after an aborted attempt the run may have stopped and
+    # restarted the service. A running service passes at once.
+    timeout = float(os.environ.get("SKELETON_UP_TIMEOUT", "300"))
+    poll = float(os.environ.get("SKELETON_POLL", "5"))
+    deadline = time.monotonic() + timeout
+    while not service_is_up():
+        if time.monotonic() >= deadline:
+            finish(1, f"service not up after {timeout:g}s")
+        time.sleep(poll)
     # The marker stays: a restore may run twice, and the next drain clears it
     # once the operator has undrained the service.
     if marker.exists():

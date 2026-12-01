@@ -182,23 +182,24 @@ func TestSkeletonRestoreIdempotent(t *testing.T) {
 	}
 }
 
-func TestSkeletonRestoreContext(t *testing.T) {
+// After an aborted attempt the run may have stopped and restarted the
+// service, so the restore waits for it there too.
+func TestSkeletonRestoreWaitsInBothContexts(t *testing.T) {
 	for _, sk := range skeletons(t) {
-		s := newService(t)
-		s.set(t, "drained")
-		if r := runSkeleton(t, sk, s, t.TempDir(), "restore", "REBOOT_ORCHESTRATOR_RESTORE=aborted"); r.code != 0 {
-			t.Fatalf("%s: %+v", sk.script, r)
-		}
-		if strings.Contains(s.calls(), "is-up") {
-			t.Errorf("%s aborted: waited for a service that never went down: %s", sk.script, s.calls())
-		}
-		s.set(t, "drained")
-		s.resetCalls()
-		if r := runSkeleton(t, sk, s, t.TempDir(), "restore", "REBOOT_ORCHESTRATOR_RESTORE=after-boot"); r.code != 0 {
-			t.Fatalf("%s: %+v", sk.script, r)
-		}
-		if !strings.HasPrefix(s.calls(), "is-up") {
-			t.Errorf("%s after-boot: calls %s", sk.script, s.calls())
+		for _, rc := range []string{"aborted", "after-boot"} {
+			s := newService(t)
+			s.set(t, "drained")
+			if r := runSkeleton(t, sk, s, t.TempDir(), "restore", "REBOOT_ORCHESTRATOR_RESTORE="+rc); r.code != 0 || s.has("drained") {
+				t.Fatalf("%s %s: %+v", sk.script, rc, r)
+			}
+			if !strings.HasPrefix(s.calls(), "is-up") {
+				t.Errorf("%s %s: calls %s", sk.script, rc, s.calls())
+			}
+			s.set(t, "drained")
+			s.set(t, "down")
+			if r := runSkeleton(t, sk, s, t.TempDir(), "restore", "REBOOT_ORCHESTRATOR_RESTORE="+rc); r.code != 1 || !strings.Contains(r.reason, "not up") {
+				t.Errorf("%s %s with the service down: %+v", sk.script, rc, r)
+			}
 		}
 	}
 }

@@ -3,4 +3,5 @@ Description=This RabbitMQ node is not quorum critical
 Phase=precondition
 ExecStart=/usr/libexec/reboot-orchestrator/rabbitmq check
 ConditionPathExists=/usr/sbin/rabbitmq-upgrade
+ConditionPathExists=/etc/systemd/system/multi-user.target.wants/rabbitmq-server.service
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/rabbitmq.env

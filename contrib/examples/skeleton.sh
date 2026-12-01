@@ -52,17 +52,15 @@ restore)
 	# A restore must be safe to run twice, and after a drain that did
 	# nothing or failed halfway.
 	#
-	# After an aborted attempt (REBOOT_ORCHESTRATOR_RESTORE=aborted) the
-	# host never went down, so the service is running. After the reboot
-	# (after-boot) the restore runs early in boot: wait for the service.
-	if [ "${REBOOT_ORCHESTRATOR_RESTORE:-after-boot}" = after-boot ]; then
-		deadline=$(($(date +%s) + ${SKELETON_UP_TIMEOUT:-300}))
-		until service_is_up; do
-			[ "$(date +%s)" -lt "$deadline" ] ||
-				finish 1 "service not up after ${SKELETON_UP_TIMEOUT:-300}s"
-			sleep "${SKELETON_POLL:-5}"
-		done
-	fi
+	# Wait for the service in both contexts: after the reboot the restore
+	# runs early in boot, and after an aborted attempt the run may have
+	# stopped and restarted the service. A running service passes at once.
+	deadline=$(($(date +%s) + ${SKELETON_UP_TIMEOUT:-300}))
+	until service_is_up; do
+		[ "$(date +%s)" -lt "$deadline" ] ||
+			finish 1 "service not up after ${SKELETON_UP_TIMEOUT:-300}s"
+		sleep "${SKELETON_POLL:-5}"
+	done
 	# The marker stays: a restore may run twice, and the next drain clears it
 	# once the operator has undrained the service.
 	[ ! -e "$marker" ] || exit 0
