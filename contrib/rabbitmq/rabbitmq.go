@@ -14,8 +14,9 @@ import (
 	"github.com/matchory/reboot-orchestrator/contrib/internal/hookexit"
 )
 
-// cliRunner runs a RabbitMQ CLI tool and returns its combined output and
-// exit code; err is for a tool that could not run at all.
+// cliRunner runs a RabbitMQ CLI tool and returns its output (stdout alone
+// when it exits 0, stdout and stderr otherwise) and exit code; err is for a
+// tool that could not run at all.
 type cliRunner func(ctx context.Context, name string, args ...string) (out string, code int, err error)
 
 // markerFile, in $STATE_DIRECTORY, says the node was in maintenance before

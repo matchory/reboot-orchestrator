@@ -15,7 +15,8 @@ pages no one. Its drain creates the silence; its restore ends it.
   silence ends by itself, so a host that never comes back does not stay
   silenced. Its ID goes into the hook's `$STATE_DIRECTORY`.
 - **Restore after an aborted attempt** (`REBOOT_ORCHESTRATOR_RESTORE=aborted`):
-  nothing went down, so the silence is expired at once.
+  the host did not reboot, so the silence is expired at once. If the stop
+  batch had already stopped units, alerts from their restart may still fire.
 - **Restore after the reboot:** the restore runs early in boot, before the
   host's services are back, so the silence is set to end
   `ALERTMANAGER_SILENCE_GRACE` from now instead (never later than it would

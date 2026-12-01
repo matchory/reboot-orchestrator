@@ -76,7 +76,8 @@ The record goes once the restore exits 0; a failing restore is retried, and the 
 pending. `REBOOT_ORCHESTRATOR_RESTORE` is `aborted` when the host hasn't rebooted since the drain and `after-boot`
 when it has. It goes by the boot ID: a `rebootctl restore` run by hand in the same boot is `aborted`, a host that
 crashed in the middle of a drain is `after-boot`, and a record from before the boot ID was kept counts as
-`after-boot`.
+`after-boot`. `aborted` does not mean the services are up: if the stop batch ran before the attempt was aborted,
+its units were started again just before the restores run, and may still be coming up.
 
 A restore must:
 

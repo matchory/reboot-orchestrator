@@ -206,3 +206,14 @@ func TestDrainClearsStaleMarker(t *testing.T) {
 		t.Fatal("a stale marker survived a drain this hook did; the restore would leave the node in maintenance")
 	}
 }
+
+func TestRunCommandKeepsStderrOutOfSuccess(t *testing.T) {
+	out, code, err := runCommand(t.Context(), "/bin/sh", "-c", `echo warning >&2; echo '{"is_under_maintenance":false}'`)
+	if err != nil || code != 0 || out != "{\"is_under_maintenance\":false}\n" {
+		t.Fatalf("%q %d %v", out, code, err)
+	}
+	out, code, err = runCommand(t.Context(), "/bin/sh", "-c", `echo partial; echo broken >&2; exit 69`)
+	if err != nil || code != 69 || out != "partial\nbroken\n" {
+		t.Fatalf("%q %d %v", out, code, err)
+	}
+}

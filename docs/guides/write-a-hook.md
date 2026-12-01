@@ -63,12 +63,14 @@ A restore is where hooks go wrong. It must:
 
 - **be safe to run twice**, and after a drain that did nothing or stopped halfway: an aborted attempt runs it right
   away, and a failing restore is retried;
-- **wait for the service**: after a reboot it runs early in boot, before your service has started;
+- **wait for the service**: after a reboot it runs early in boot, before your service has started, and after an
+  aborted attempt the runner may have just started it again;
 - **leave an operator's drain alone**: when the drain finds the service already drained by hand, it records that in
   `$STATE_DIRECTORY` and the restore leaves it drained.
 
 `REBOOT_ORCHESTRATOR_RESTORE` tells the restore whether the host rebooted (`after-boot`) or the attempt was aborted
-(`aborted`). The skeletons wait for the service only after a boot; most restores need nothing more.
+(`aborted`). The skeletons wait for the service in both cases, which takes no time when it is already up; most
+restores need nothing more.
 
 The command runs as a system service, not from your shell: working directory `/`, no `HOME` unless you set `User=`,
 systemd's default `PATH`. A tool that reads its credentials from `$HOME` needs `User=` or an `EnvironmentFile=`

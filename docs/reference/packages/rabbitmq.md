@@ -8,7 +8,8 @@ tags: [rabbitmq, quorum, drain]
 # reboot-orchestrator-rabbitmq
 
 For a RabbitMQ node installed on the host (both hooks run only with
-`/usr/sbin/rabbitmq-upgrade` present). A broker in a container is drained by
+`/usr/sbin/rabbitmq-upgrade` present and `rabbitmq-server.service` enabled,
+so a broker that is installed but disabled does not hold reboots back). A broker in a container is drained by
 whatever schedules the container.
 
 - **Precondition** (`rabbitmq.hook`): exit 75 while the node is quorum

@@ -4,4 +4,5 @@ Phase=drain
 ExecStart=/usr/libexec/reboot-orchestrator/rabbitmq drain
 ExecRestore=/usr/libexec/reboot-orchestrator/rabbitmq restore
 ConditionPathExists=/usr/sbin/rabbitmq-upgrade
+ConditionPathExists=/etc/systemd/system/multi-user.target.wants/rabbitmq-server.service
 EnvironmentFile=-/etc/reboot-orchestrator/contrib/rabbitmq.env

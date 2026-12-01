@@ -33,10 +33,16 @@ Environment:
 }
 
 func runCLI(ctx context.Context, name string, args ...string) (string, int, error) {
-	out, err := exec.CommandContext(ctx, "/usr/sbin/"+name, args...).CombinedOutput()
+	return runCommand(ctx, "/usr/sbin/"+name, args...)
+}
+
+// runCommand returns stdout alone on success, so a warning on stderr cannot
+// corrupt JSON output; on failure stderr follows, for the reason.
+func runCommand(ctx context.Context, path string, args ...string) (string, int, error) {
+	out, err := exec.CommandContext(ctx, path, args...).Output()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return string(out), ee.ExitCode(), nil
+		return string(out) + string(ee.Stderr), ee.ExitCode(), nil
 	}
 	return string(out), 0, err
 }

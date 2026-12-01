@@ -47,12 +47,17 @@ func failStatus(s settings, status int) (int, string) {
 	return hookexit.Fail, fmt.Sprintf("alertmanager: %s: HTTP %d", httpapi.Endpoint(s.URL), status)
 }
 
+// startSkew backdates the silence's start, so a host clock ahead of
+// Alertmanager's does not leave it pending; Alertmanager moves a start in
+// the past to its own now.
+const startSkew = 10 * time.Minute
+
 // drain silences the host's alerts for Duration, so a host that never comes
 // back is not silenced for good.
 func drain(ctx context.Context, s settings, stateDir string, now time.Time) (int, string) {
 	sil := silence{
 		Matchers:  s.Matchers,
-		StartsAt:  now,
+		StartsAt:  now.Add(-startSkew),
 		EndsAt:    now.Add(s.Duration),
 		CreatedBy: "reboot-orchestrator",
 		Comment:   "reboot of " + s.Host,
@@ -63,16 +68,21 @@ func drain(ctx context.Context, s settings, stateDir string, now time.Time) (int
 	}
 	if err := os.WriteFile(filepath.Join(stateDir, idFile), []byte(id+"\n"), 0o644); err != nil {
 		// Without its ID no restore could end the silence: end it now.
-		if _, derr := s.api().Do(ctx, http.MethodDelete, "/api/v2/silence/"+id, nil, nil, nil); derr != nil {
-			return hookexit.Fail, "recording the silence: " + err.Error() + "; expiring it: " + derr.Error()
+		status, derr := s.api().Do(ctx, http.MethodDelete, "/api/v2/silence/"+id, nil, nil, nil)
+		if derr == nil && status/100 != 2 {
+			derr = fmt.Errorf("HTTP %d", status)
+		}
+		if derr != nil {
+			return hookexit.Fail, "recording the silence: " + err.Error() + "; expiring it: " + derr.Error() + "; silence " + id + " stays active"
 		}
 		return hookexit.Fail, "recording the silence: " + err.Error()
 	}
 	return hookexit.Pass, ""
 }
 
-// restore ends the silence. After an aborted attempt nothing went down, so
-// it expires at once; after a reboot the services are still starting, so it
+// restore ends the silence. After an aborted attempt the host did not
+// reboot, so it expires at once (units the stop batch stopped may still be
+// starting, and may alert); after a reboot the services are still starting, so it
 // ends Grace from now instead. A silence that is gone or over needs nothing.
 func restore(ctx context.Context, s settings, stateDir, restoreCtx string, now time.Time) (int, string) {
 	path := filepath.Join(stateDir, idFile)
