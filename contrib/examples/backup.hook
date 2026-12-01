@@ -1,0 +1,4 @@
+[Hook]
+Description=No backup is running
+Phase=precondition
+ExecStart=/usr/bin/rebootctl defer-while-active 'backup-*.service' 'borgmatic.service' 'restic-*.service'

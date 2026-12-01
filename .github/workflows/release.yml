@@ -23,10 +23,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # A release builds from a clean module cache: a cache a pull request
+          # could have written must not reach the signed packages.
+          cache: false
       - name: Import signing key
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -40,12 +44,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      contents: read
+      contents: write # attaches the apt repository to the Release
     env:
       GITHUB_TOKEN: ${{ github.token }}
       GPG_FINGERPRINT: ${{ vars.RELEASE_KEY_FINGERPRINT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Import signing key
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -67,19 +73,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y apt-utils
           scripts/build-apt-repo.sh debs site/apt "$GPG_FINGERPRINT"
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: site
+      # Attached to the Release: the Pages workflow deploys it from there,
+      # so the signing key never leaves this environment.
+      - name: Attach the apt repository to the Release
+        run: |
+          tar -C site/apt -czf apt-repository.tar.gz .
+          gh release upload "$GITHUB_REF_NAME" apt-repository.tar.gz --clobber
 
   pages:
     needs: apt-repo
-    runs-on: ubuntu-latest
-    environment: github-pages
-    concurrency:
-      group: pages
-      cancel-in-progress: false
+    uses: ./.github/workflows/pages.yml
     permissions:
+      contents: read
       pages: write
       id-token: write
-    steps:
-      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

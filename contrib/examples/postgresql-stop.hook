@@ -1,0 +1,4 @@
+[Hook]
+Description=Stop PostgreSQL cleanly before the reboot
+Phase=stop
+Unit=postgresql.service

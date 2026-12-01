@@ -3,7 +3,8 @@
 **Status:** Draft 2026-11-29; contrib, releases, the VM test and docs
 (§7.9–7.12) amended 2026-11-30; the `rebootctl` command, `test-hook`, the
 restore context, five more contrib packages and the Pages layout amended
-2026-11-30.
+2026-11-30; the docs site, its cookbook and the Pages workflow (§7.10,
+§7.12) amended 2026-12-01.
 **Origin:** extracted from a production fleet's in-house reboot tooling
 (Matchory's `safe_reboot` Puppet module, in the private `matchory/platform`
 repo), which has rebooted that fleet nightly since October 2026.
@@ -543,7 +544,7 @@ follow the hook contract (§7.4): exit 0, 75 or 1, the reason's first line in
 in `/etc/reboot-orchestrator/contrib/<name>.env`, read through the hook's
 `EnvironmentFile=` (optional, `-` prefix, unless noted). A setting that does
 not parse makes the helper exit 1. The package ships no `.env` file; the
-variables are documented in `docs/contrib.md` and the helper's `--help`.
+variables are documented in `docs/reference/packages/` and the helper's `--help`.
 
 | Package | Hook | Behaviour |
 |---|---|---|
@@ -642,11 +643,15 @@ they are done by hand.
    key as `reboot-orchestrator-archive-keyring.gpg`.
 
 The Pages site is shared: the docs site at its root, the apt repository under
-`/apt/`. A deploy replaces the whole site, so one workflow builds both every
-time, on a docs change on `main` and on a release, the apt repository always
-from the published Releases. The docs site and that workflow come with the
-docs amendment; until then the release deploys the apt repository alone,
-already under `/apt/`.
+`/apt/`. A deploy replaces the whole site, so every deploy carries both.
+Signing stays in tag builds: the release workflow builds and signs the apt
+repository as above and attaches it to the GitHub Release as
+`apt-repository.tar.gz` (it is not listed in `checksums.txt`; its own
+`InRelease` is what apt verifies). The Pages workflow (§7.12) unpacks the
+newest Release's archive under `/apt/` and never holds the signing key. It
+deploys on a docs change on `main`, after each release, and by hand; the
+`github-pages` environment allows `main` and `v*`. Before the first release
+there is no archive, and the site deploys without `/apt/`.
 
 Install, as the README shows it: the keyring into `/etc/apt/keyrings/`, an
 apt source `deb [signed-by=…] <Pages URL> stable main`.
@@ -687,6 +692,9 @@ Actions are pinned by commit SHA.
 - The examples: `skeleton.py` and `skeleton.sh` run as a drain and both
   restores against a fake service; `skeleton.sh` also through `test-hook`
   in the containers (the images have no Python).
+- The docs site: the build, formatting, type checks and the link checker
+  (which also checks every Markdown file's links in the repository) on every
+  pull request that touches docs; the tier-2 examples run against fakes.
 - Alert rules: `promtool test rules`, one test per alert, firing and not
   firing.
 - **End-to-end VM test** (`test/e2e/`), a CI job per target distro on
@@ -711,38 +719,100 @@ Actions are pinned by commit SHA.
   waits until every such job has passed once. Before then, those packages
   are built but not installed in CI.
 
-### 7.12 User docs
+### 7.12 User docs and the docs site
 
-This section covers the Markdown docs in the repository. The docs site, its
-cookbook and the shared Pages workflow (§7.10) are a later amendment.
+**Who it is for.** Operators deciding whether the tool fits and then
+running it, hook authors, and agents answering "how do I reboot my servers
+safely with X": every fact in one place, every page also as plain Markdown.
 
-The README covers what the tool is, installing it from the apt repository,
-enabling the timer, pausing, and links to `docs/`:
+**The site** is published at `https://matchory.github.io/reboot-orchestrator/`
+from `website/`, a copy of the site of `matchory/tslink` (Astro, Tailwind,
+Pagefind search, a sitemap, pages dated from git, a raw `.md` route beside
+every page, `/llms.txt` listing them, a link checker), adapted: name, nav,
+accent colour, landing page. It is copied, not shared; nothing ties the two
+sites together. It renders `docs/`, so every page reads the same on GitHub.
+`docs/specs/` and `docs/releasing.md` are for maintainers and stay off the
+site. `docs/STYLE.md`, adapted from tslink's, sets voice, page types and
+frontmatter; `docs/README.md` is the table of contents.
 
-- `configuration.md`: every key of §7.2, maintenance windows and DST,
-  config drop-ins.
-- `hooks.md`: the hook contract (§7.3, §7.4, §7.6) for hook authors,
-  including that precondition and health target members must be
-  `Type=oneshot` without `RemainAfterExit=yes`; the environment a hook runs
-  in (working directory, `PATH`, `HOME`, stdin, user, what is up when a
-  restore runs early in boot); `REBOOT_ORCHESTRATOR_RESTORE`; and
-  `rebootctl test-hook` as the way to try a hook before a real reboot.
-- `contrib.md`: each contrib package, its variables and defaults (the
-  Prometheus env file can hold credentials: mode 0600), kured's
-  alert warning, `pam_systemd inhibit=`, the alert rules,
-  `apt_upgrades_pending`.
-- `operations.md`: `status`, metrics; that an invalid config shows up only
-  through `RebootOrchestratorMetricsStale`, not the unsuccessful-runs
-  counter; recovering a host that stayed up after a failed reboot call
-  (reboot by hand, or `restore`, start the stop units, `release-lock`); the
-  recovery commands `release-lock --forget` and `forget-drain`, and when
-  each is right.
-- `releasing.md`: the release key, the `release` environment, Pages, the
-  CI jobs to switch on at publication (§7.11), tagging.
+**Page types and pages** (the four kinds of tslink's docs; the current
+pages' content is redistributed, none of it dropped):
 
+- **Tutorial:** `getting-started.md`: install on one test host, add a
+  precondition hook, `run --dry-run`, enable the timer, require a reboot
+  and watch it happen (`run --ignore-maintenance-window`), read `status`.
+- **Guides**, one task each: install and upgrade (the apt repository, the
+  fingerprint, the packages); choose maintenance windows (DST, randomized
+  delay, the cutoff); write a hook (the skeletons, `test-hook`, the
+  checklist for a restore); coordinate a fleet (FleetLock, lock groups,
+  a FleetLock server); monitor (metrics, the alert rules,
+  `apt_upgrades_pending`); pause and recover a stuck host; replace
+  unattended-upgrades' `Automatic-Reboot`; move from kured or a homegrown
+  reboot script; troubleshoot (symptom to cause).
+- **Cookbook**, a section of the guides, one problem per page: the hook,
+  why it is safe, what to adjust, and the tested file in
+  `contrib/examples/`. Every hook file a recipe shows is a file there, at
+  least parsed by a test; a script beside it runs against fakes. The
+  stop-hook recipe uses PostgreSQL; the lock-group recipe shows
+  configuration, not a hook. Recipes: wait for a backup (`defer-while-active`);
+  nobody logged in; stop a database cleanly (stop hook); check a service
+  after boot (health hook); silence alerts; one host per cluster at a time
+  (lock groups); a Docker Swarm worker (swarm-auto-drain); Elasticsearch;
+  RabbitMQ; a Nomad client; a Consul agent; a Ceph OSD host; a Pacemaker
+  node; a Patroni (PostgreSQL) member; an etcd member; a Kafka broker.
+  Where a contrib package covers the case, the recipe says when to use it
+  and links its reference page. And an FAQ: why did it not reboot, reboot
+  now, RHEL and other distributions, containers, how it differs from
+  kured and unattended-upgrades, running without a fleet lock.
+- **Reference**, every fact about one interface: configuration (§7.2);
+  hook files (§7.3); the hook contract and the environment a hook runs in
+  (§7.4, §7.6); `rebootctl` commands (§7.8); metrics (§7.7); the alert
+  rules; files and paths; one page per contrib package, with an overview of what they share.
+- **Explanation**, why it works this way: how a run works (the gates,
+  retries, the cutoff); drains and restores (records, the restore
+  context); the fleet lock and the circuit breaker; compared with kured,
+  Zincati, CAU and unattended-upgrades (§4); the security model (root,
+  hooks as root, credentials in env files, what reaches logs and metrics).
+
+The README shrinks to what the tool is, the install commands, a minimal
+example and a link to the site.
+
+**Tier-2 examples** (`contrib/examples/`), each a hook file and, where the
+logic needs more than one command, a POSIX sh script, all tested against
+fake CLIs or HTTP APIs as the existing examples are, and each honouring the
+contract: a restore that is idempotent, waits for its service, and leaves a
+node an operator drained drained.
+- Nomad client: drain `nomad node drain -self -enable` (with a deadline);
+  restore re-enables eligibility.
+- Consul agent: `consul maint -enable` / `-disable`.
+- Ceph OSD host: precondition `HEALTH_OK`; drain sets `noout` (a
+  cluster-wide flag, so one lock group per cluster with one slot); restore
+  unsets it and waits for `HEALTH_OK`.
+- Pacemaker node: `pcs node standby` / `unstandby`.
+- Patroni member: precondition the cluster healthy with no member lagging;
+  drain switches the leader away if this member leads; restore waits for
+  the member to run and stream again.
+- etcd member: precondition every member healthy and the cluster large
+  enough to keep quorum without this one.
+- Kafka broker: precondition no under-replicated or under-min-ISR
+  partitions.
+
+**The Pages workflow** (`.github/workflows/pages.yml`): on a pull request
+touching `docs/`, `website/` or Markdown, it builds the site and runs the
+link checker without deploying; on `main`, after a release and by hand it
+builds the site, adds the newest `apt-repository.tar.gz` under `apt/` and
+deploys (§7.10). The release workflow builds the apt repository, attaches
+it, and calls the Pages workflow (a release made with `GITHUB_TOKEN`
+starts no other workflow by event). While the repository is private the
+deploy is skipped, as the VM test is (§7.11), and builds still run;
+publication switches it on. Node and pnpm versions are
+pinned as in tslink, Actions by SHA. Dependabot, the organisation's
+default, keeps the Go module, the Actions and the site's packages current
+(`.github/dependabot.yml`, from the organisation's template).
 ## 8. Left to the builder
 
-Go module layout and CLI library; the matcher parser for
+Go module layout and CLI library; the site's adaptations beyond name, nav
+and colour; each tier-2 example's exact commands and API calls; the matcher parser for
 `ALERTMANAGER_MATCHERS`; how `-rabbitmq` tells a critical node from a CLI
 that cannot run, and detects maintenance mode; what `-storage` reads from
 `zpool status`; exact D-Bus calls; how contrib helpers

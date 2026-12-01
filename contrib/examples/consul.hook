@@ -1,0 +1,6 @@
+[Hook]
+Description=Put this Consul agent into maintenance mode
+Phase=drain
+ExecStart=/usr/local/libexec/consul.sh drain
+ExecRestore=/usr/local/libexec/consul.sh restore
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/consul.env

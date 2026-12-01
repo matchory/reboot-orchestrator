@@ -1,0 +1,7 @@
+[Hook]
+Description=Move the Patroni leader off this host
+Phase=drain
+ExecStart=/usr/local/libexec/patroni.sh drain
+ExecRestore=/usr/local/libexec/patroni.sh restore
+TimeoutSec=10min
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/patroni.env

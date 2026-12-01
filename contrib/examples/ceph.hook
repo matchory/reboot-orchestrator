@@ -1,0 +1,6 @@
+[Hook]
+Description=Keep Ceph from rebalancing while this host is down
+Phase=drain
+ExecStart=/usr/local/libexec/ceph.sh drain
+ExecRestore=/usr/local/libexec/ceph.sh restore
+EnvironmentFile=-/etc/reboot-orchestrator/contrib/ceph.env
