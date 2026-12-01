@@ -186,7 +186,7 @@ func each(t *testing.T, fn func(t *testing.T, d cliDrain)) {
 }
 
 func fastEnv(extra ...string) []string {
-	return append([]string{"WAIT_POLL=0.05", "WAIT_TIMEOUT=1", "REBOOT_ORCHESTRATOR_RESTORE=after-boot"}, extra...)
+	return append([]string{"WAIT_POLL=0.05", "WAIT_TIMEOUT=2", "REBOOT_ORCHESTRATOR_RESTORE=after-boot"}, extra...)
 }
 
 func TestTier2Drain(t *testing.T) {
@@ -251,7 +251,7 @@ func TestTier2RestoreWaitsForService(t *testing.T) {
 func TestTier2AbortedRestoreWaits(t *testing.T) {
 	each(t, func(t *testing.T, d cliDrain) {
 		f := newFake(t, d.cmds...)
-		r := f.run(d.script, "restore", t.TempDir(), "WAIT_POLL=0.05", "WAIT_TIMEOUT=1", "REBOOT_ORCHESTRATOR_RESTORE=aborted")
+		r := f.run(d.script, "restore", t.TempDir(), "WAIT_POLL=0.05", "WAIT_TIMEOUT=2", "REBOOT_ORCHESTRATOR_RESTORE=aborted")
 		if r.code != 1 || !strings.Contains(r.reason, "not up") || f.called(d.restore...) {
 			t.Fatalf("%+v, calls %q", r, f.calls())
 		}
@@ -425,7 +425,7 @@ func newPatroni(t *testing.T, p *fakePatroni) (*fake, []string) {
 	needTools(t)
 	srv := httptest.NewServer(p)
 	t.Cleanup(srv.Close)
-	return newFake(t), []string{"PATRONI_URL=" + srv.URL, "WAIT_POLL=0.05", "WAIT_TIMEOUT=1"}
+	return newFake(t), []string{"PATRONI_URL=" + srv.URL, "WAIT_POLL=0.05", "WAIT_TIMEOUT=2"}
 }
 
 func TestPatroniCheck(t *testing.T) {

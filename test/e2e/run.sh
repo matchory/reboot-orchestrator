@@ -62,7 +62,7 @@ cloud-localds "$work/seed.img" "$work/user-data" "$work/meta-data"
 qemu-system-x86_64 -enable-kvm -m 2048 -smp 2 -cpu host -display none \
 	-drive file="$work/disk.qcow2",if=virtio \
 	-drive file="$work/seed.img",if=virtio,format=raw \
-	-nic user,hostfwd=tcp:127.0.0.1:2222-:22 \
+	-nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
 	-serial file:"$work/console.log" &
 qemu=$!
 

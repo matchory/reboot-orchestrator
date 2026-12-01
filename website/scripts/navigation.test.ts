@@ -45,7 +45,7 @@ test("specs, the style guide and maintainer pages are not published", () => {
 
 test("every pattern publishes something, and only what it names", () => {
   for (const pattern of docsPattern) {
-    const sample = pattern.replace("*", "x");
+    const sample = pattern.replaceAll("*", "x");
     assert.equal(isPublished(sample), true, pattern);
     assert.equal(isPublished(sample.replace(/\.md$/, ".txt")), false, pattern);
   }
