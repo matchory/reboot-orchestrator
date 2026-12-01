@@ -194,7 +194,8 @@ is published. At publication, in this order:
 2. **Make the repository public.** The `e2e` job in `ci.yml` is gated on the
    repository not being private, so it switches on by itself. Wait for it to
    pass once on `main` before the first tag; expect its first runs to need
-   fixes.
+   fixes. Under *Settings → Advanced Security*, enable *Private vulnerability
+   reporting*: [`SECURITY.md`](../SECURITY.md) sends reporters there.
 3. **Pages.** Under *Settings → Pages*, set the source to *GitHub Actions*.
    Then edit the `github-pages` environment GitHub creates: its deployment
    policy allows only the default branch, so add the tag rule `v*`, or the
@@ -208,7 +209,8 @@ is published. At publication, in this order:
    targeting `v*` that restricts creation, update and deletion to the
    maintainers (bypass list), so no one else can push a release tag and reach
    the `release` environment.
-6. **The fingerprint.** Replace `<FINGERPRINT>` in the README with the
+6. **The fingerprint.** Replace `<FINGERPRINT>` in the README and in
+   [`guides/install-and-upgrade.md`](guides/install-and-upgrade.md) with the
    primary key's fingerprint, and merge that.
 7. **The first tag.** Push a signed tag `v0.1.0`. Check the Release, then
    install from the apt repository on a test host following the README.
