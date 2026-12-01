@@ -41,7 +41,7 @@
     "@astrojs/check": "^0.9.12",
     "@types/unist": "^3.0.3",
     "github-slugger": "2.0.0",
-    "oxfmt": "^0.75.0",
+    "oxfmt": "^0.80.0",
     "oxlint": "^1.89.0",
     "typescript": "^6.0.3",
     "unified": "^11.0.5",
