@@ -22,6 +22,7 @@ sudo curl -fsSLo /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg \
 ### Check the key
 
 ```bash
+sudo apt install gpg
 gpg --show-keys /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
 ```
 
