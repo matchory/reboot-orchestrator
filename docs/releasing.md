@@ -10,7 +10,9 @@ released.
 2. In the `release` environment, goreleaser (configured in
    [`.goreleaser.yaml`](../.goreleaser.yaml)) builds the core and contrib
    packages for amd64 and arm64 and the core tarballs, and creates the GitHub
-   Release with them, `checksums.txt` and its signature `checksums.txt.asc`.
+   Release with them, `checksums.txt` and its signature `checksums.txt.asc`,
+   as a draft: published releases are immutable here (an organization
+   setting), so nothing can be attached to one afterwards.
 3. The `apt-repo` job, also in the `release` environment, builds the apt
    repository from the newest releases' packages (how many
    is set in `release.yml`), downloaded from GitHub Releases, so that the
@@ -18,8 +20,8 @@ released.
    [`scripts/build-apt-repo.sh`](../scripts/build-apt-repo.sh) writes
    `pool/main/`, `dists/stable/` and the signed `InRelease` and `Release.gpg`,
    and exports the public key as `reboot-orchestrator-archive-keyring.gpg`.
-   The job attaches the whole repository to the Release as
-   `apt-repository.tar.gz`.
+   The job attaches the whole repository to the draft as
+   `apt-repository.tar.gz`, then publishes the Release.
 4. The `pages` job runs [`pages.yml`](../.github/workflows/pages.yml): it
    builds the docs site from the default branch and unpacks the newest
    Release's `apt-repository.tar.gz` under `apt/`
@@ -50,8 +52,10 @@ git push origin vX.Y.Z
 - **`release`** (goreleaser): if it got as far as creating the GitHub
   Release, delete that Release, keeping the tag, then re-run the workflow's
   failed jobs. Otherwise just re-run them.
-- **`apt-repo`** or **`pages`**: re-run only that job. The Release stands;
-  the job rebuilds the repository from it, or redeploys the site with it.
+- **`apt-repo`**: re-run only that job. The Release stays a draft until the
+  job succeeds; it rebuilds the repository and publishes the Release.
+- **`pages`**: re-run only that job. The Release stands; the job redeploys
+  the site with it.
   `pages.yml` can also be run by hand (*Run workflow*), which redeploys the
   site with the newest archive.
 

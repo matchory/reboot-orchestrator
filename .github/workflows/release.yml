@@ -61,7 +61,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir debs
-          tags=$(gh release list --exclude-drafts --limit 5 --json tagName --jq '.[].tagName')
+          # This release is still a draft, which the listing below leaves out.
+          gh release download "$GITHUB_REF_NAME" --pattern '*.deb' --dir debs
+          tags=$(gh release list --exclude-drafts --limit 4 --json tagName --jq '.[].tagName')
           for tag in $tags; do
             names=$(gh release view "$tag" --json assets --jq '.assets[].name')
             if grep -q '\.deb$' <<<"$names"; then
@@ -74,11 +76,13 @@ jobs:
           sudo apt-get install -y apt-utils
           scripts/build-apt-repo.sh debs site/apt "$GPG_FINGERPRINT"
       # Attached to the Release: the Pages workflow deploys it from there,
-      # so the signing key never leaves this environment.
-      - name: Attach the apt repository to the Release
+      # so the signing key never leaves this environment. Published releases
+      # are immutable, so it is attached to the draft, which is published last.
+      - name: Attach the apt repository and publish the Release
         run: |
           tar -C site/apt -czf apt-repository.tar.gz .
           gh release upload "$GITHUB_REF_NAME" apt-repository.tar.gz --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false
 
   pages:
     needs: apt-repo

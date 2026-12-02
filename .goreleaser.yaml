@@ -240,6 +240,11 @@ nfpms:
         file_info:
           mode: 0644
 
+release:
+  # Published releases are immutable here, so goreleaser leaves a draft:
+  # release.yml's apt-repo job attaches the apt repository, then publishes it.
+  draft: true
+
 checksum:
   name_template: checksums.txt
 
