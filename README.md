@@ -32,7 +32,7 @@ gpg --show-keys /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
 Check that the fingerprint gpg shows is the release key's:
 
 ```text
-2365E8E17974F7F2F14DFD978F4ED9558B0722C0
+4603E7BF38C37A777ED68161D37C0F361E5866D3
 ```
 
 Then add the source and install:
