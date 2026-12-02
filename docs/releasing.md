@@ -68,7 +68,9 @@ A dedicated key signs the apt repository and `checksums.txt`:
 - an **ed25519 signing subkey** that expires after 2 years. Only this
   subkey's secret goes to GitHub.
 
-The README's fingerprint is the primary key's. apt checks signatures against
+The fingerprint in the README and in
+[`guides/install-and-upgrade.md`](guides/install-and-upgrade.md) is the
+primary key's. apt checks signatures against
 the keyring hosts downloaded, so every change to the key below reaches hosts
 only once they download the keyring again.
 
@@ -184,9 +186,11 @@ release.
 
 If the primary key is lost or compromised, generate a new key as above,
 publish the old key's revocation certificate if it was compromised, replace
-the README's fingerprint, `RELEASE_SIGNING_KEY` and `RELEASE_KEY_FINGERPRINT`,
-and cut a release. Hosts must download the new keyring and check its new
-fingerprint against the README.
+the fingerprint in the README and in
+[`guides/install-and-upgrade.md`](guides/install-and-upgrade.md),
+`RELEASE_SIGNING_KEY` and `RELEASE_KEY_FINGERPRINT`, and cut a release. Hosts
+must download the new keyring and check its new fingerprint against the
+README.
 
 ## Publication
 
@@ -213,8 +217,8 @@ is published. At publication, in this order:
    targeting `v*` that restricts creation, update and deletion to the
    maintainers (bypass list), so no one else can push a release tag and reach
    the `release` environment.
-6. **The fingerprint.** Replace `<FINGERPRINT>` in the README and in
-   [`guides/install-and-upgrade.md`](guides/install-and-upgrade.md) with the
-   primary key's fingerprint, and merge that.
+6. **The fingerprint.** Put the primary key's fingerprint into the README
+   and [`guides/install-and-upgrade.md`](guides/install-and-upgrade.md), and
+   merge that.
 7. **The first tag.** Push a signed tag `v0.1.0`. Check the Release, then
    install from the apt repository on a test host following the README.

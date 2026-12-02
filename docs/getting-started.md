@@ -21,6 +21,7 @@ Add the apt repository, check its key, and install the core package:
 sudo install -d -m 0755 /etc/apt/keyrings
 sudo curl -fsSLo /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg \
   https://matchory.github.io/reboot-orchestrator/apt/reboot-orchestrator-archive-keyring.gpg
+sudo apt update && sudo apt install gpg
 gpg --show-keys /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
 ```
 

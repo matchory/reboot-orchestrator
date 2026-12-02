@@ -26,6 +26,7 @@ On Debian 12 or 13 or Ubuntu 24.04 or 26.04 (systemd 252 or newer), amd64 or arm
 sudo install -d -m 0755 /etc/apt/keyrings
 sudo curl -fsSLo /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg \
   https://matchory.github.io/reboot-orchestrator/apt/reboot-orchestrator-archive-keyring.gpg
+sudo apt update && sudo apt install gpg
 gpg --show-keys /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
 ```
 
