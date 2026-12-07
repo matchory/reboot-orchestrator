@@ -20,30 +20,38 @@ Kafka.
 
 ## Install
 
-On Debian 12 or 13 or Ubuntu 24.04 or 26.04 (systemd 252 or newer), amd64 or arm64:
+From Matchory's apt repository, on Ubuntu 24.04 or 26.04, amd64 or arm64:
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSLo /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg \
-  https://matchory.github.io/reboot-orchestrator/apt/reboot-orchestrator-archive-keyring.gpg
-sudo apt update && sudo apt install gpg
-gpg --show-keys /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
+sudo curl -fsSLo /etc/apt/keyrings/matchory.asc https://deb.matchory.net/matchory.asc
+gpg --show-keys /etc/apt/keyrings/matchory.asc
 ```
 
-Check that the fingerprint gpg shows is the release key's:
+Check that the primary key's fingerprint gpg shows is Matchory's:
 
 ```text
-4603E7BF38C37A777ED68161D37C0F361E5866D3
+66D739800A0CCBEB13794E328CC95FC53745028A
 ```
 
 Then add the source and install:
 
 ```bash
-echo 'deb [signed-by=/etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg] https://matchory.github.io/reboot-orchestrator/apt/ stable main' |
-  sudo tee /etc/apt/sources.list.d/reboot-orchestrator.list
+sudo tee /etc/apt/sources.list.d/matchory.sources <<EOF
+Types: deb
+URIs: https://deb.matchory.net
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
+Components: main
+Signed-By: /etc/apt/keyrings/matchory.asc
+EOF
 sudo apt update
 sudo apt install reboot-orchestrator
 ```
+
+It also runs on Debian 12 or 13 (systemd 252 or newer): install the packages from the
+[GitHub Release](docs/guides/install-and-upgrade.md#install-without-the-repository). Hosts that use the old repository
+at `matchory.github.io/reboot-orchestrator/apt/` have to
+[move to the new one](docs/guides/install-and-upgrade.md#move-from-the-old-repository).
 
 Installing changes nothing about when the host reboots.
 

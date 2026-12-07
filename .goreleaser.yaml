@@ -242,21 +242,8 @@ nfpms:
 
 release:
   # Published releases are immutable here, so goreleaser leaves a draft:
-  # release.yml's apt-repo job attaches the apt repository, then publishes it.
+  # release.yml publishes it once the attest job has attested the packages.
   draft: true
 
 checksum:
   name_template: checksums.txt
-
-signs:
-  - artifacts: checksum
-    signature: "${artifact}.asc"
-    args:
-      - --batch
-      - --local-user
-      - "{{ .Env.GPG_FINGERPRINT }}"
-      - --output
-      - "${signature}"
-      - --armor
-      - --detach-sign
-      - "${artifact}"
