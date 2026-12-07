@@ -8,5 +8,7 @@ or skip a reboot, run a hook they shouldn't, or bypass a gate counts as a vulner
 Include the version (`dpkg-query -W reboot-orchestrator`), what you did and what happened. Confirmed issues are fixed
 in a new release; older versions get no backports.
 
-Releases and the apt repository are signed with the release key whose fingerprint is in the
-[README](README.md#install). A package or archive that doesn't verify against it isn't ours.
+The apt repository at `deb.matchory.net` is signed with Matchory's key, whose fingerprint is in the
+[README](README.md#install). Every package and archive of a Release carries a build provenance attestation from
+the release workflow; [Install and upgrade](docs/guides/install-and-upgrade.md#install-without-the-repository) shows
+how to check it. A package or archive that doesn't verify isn't ours.

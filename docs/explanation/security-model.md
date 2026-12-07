@@ -22,9 +22,10 @@ root's, as `/etc/systemd/system/` is; keep them so.
 
 ## What you trust
 
-- **The packages.** They come from the signed apt repository; its key's fingerprint is in the README and in
-  [Install and upgrade](../guides/install-and-upgrade.md#check-the-key), and `signed-by=` keeps that key from signing
-  anything else. The signing key never leaves the release workflow.
+- **The packages.** They come from Matchory's signed apt repository at `deb.matchory.net`; its key's fingerprint is
+  in the README and in [Install and upgrade](../guides/install-and-upgrade.md#check-the-key), and `Signed-By` keeps
+  that key from signing anything else. The repository accepts a package only with build provenance from this
+  project's release workflow at a protected version tag, and the build steps never hold the identity that signs it.
 - **The hooks you install.** A contrib package's hook runs as root once the package is installed; that is the point
   of installing it.
 - **A FleetLock server**, for availability only: it can hold your reboots back by never granting a slot, and it

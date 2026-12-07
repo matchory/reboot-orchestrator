@@ -10,26 +10,32 @@ tags: [install, tutorial, first reboot]
 In about fifteen minutes you'll have reboot-orchestrator on one host, a precondition that can hold the reboot back,
 and a reboot you started and watched: the host goes down, comes back, and reports itself healthy.
 
-You need a test host you may reboot: a VM is ideal. It runs Debian 12 or 13 or Ubuntu 24.04 or 26.04, with root
-access over SSH. Use a host nobody depends on; this tutorial reboots it.
+You need a test host you may reboot: a VM is ideal. It runs Ubuntu 24.04 or 26.04, with root access over SSH (on
+Debian 12 or 13, install the package as
+[Install and upgrade](guides/install-and-upgrade.md#install-without-the-repository) shows, then continue at step 2). Use a host nobody depends on; this tutorial reboots it.
 
 ## 1. Install
 
-Add the apt repository, check its key, and install the core package:
+Add Matchory's apt repository, check its key, and install the core package:
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSLo /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg \
-  https://matchory.github.io/reboot-orchestrator/apt/reboot-orchestrator-archive-keyring.gpg
-gpg --show-keys /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
+sudo curl -fsSLo /etc/apt/keyrings/matchory.asc https://deb.matchory.net/matchory.asc
+sudo apt update && sudo apt install gpg
+gpg --show-keys /etc/apt/keyrings/matchory.asc
 ```
 
-The fingerprint gpg shows must be the release key's, as
+The primary key's fingerprint gpg shows must be Matchory's, as
 [Install and upgrade](guides/install-and-upgrade.md#check-the-key) gives it. Then:
 
 ```bash
-echo 'deb [signed-by=/etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg] https://matchory.github.io/reboot-orchestrator/apt/ stable main' |
-  sudo tee /etc/apt/sources.list.d/reboot-orchestrator.list
+sudo tee /etc/apt/sources.list.d/matchory.sources <<EOF
+Types: deb
+URIs: https://deb.matchory.net
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
+Components: main
+Signed-By: /etc/apt/keyrings/matchory.asc
+EOF
 sudo apt update
 sudo apt install reboot-orchestrator
 ```

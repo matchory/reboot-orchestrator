@@ -11,15 +11,19 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # goreleaser builds the packages and the core tarballs and creates the
+  # Release as a draft with them and checksums.txt: published releases are
+  # immutable here, so every asset is attached before it is published. No
+  # id-token here: the .deb provenance comes from the attest job, which runs
+  # none of this repository's steps.
   release:
     needs: ci
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      contents: write
+      contents: write # creates the draft Release
     env:
       GITHUB_TOKEN: ${{ github.token }}
-      GPG_FINGERPRINT: ${{ vars.RELEASE_KEY_FINGERPRINT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,65 +33,65 @@ jobs:
         with:
           go-version-file: go.mod
           # A release builds from a clean module cache: a cache a pull request
-          # could have written must not reach the signed packages.
+          # could have written must not reach the released packages.
           cache: false
-      - name: Import signing key
-        env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: printf '%s\n' "$RELEASE_SIGNING_KEY" | gpg --batch --import
-      - name: GitHub Release
+      - name: Draft the GitHub Release
         run: GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --clean
-
-  # Its own job, so a failure here re-runs without goreleaser.
-  apt-repo:
-    needs: release
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      contents: write # attaches the apt repository to the Release
-    env:
-      GITHUB_TOKEN: ${{ github.token }}
-      GPG_FINGERPRINT: ${{ vars.RELEASE_KEY_FINGERPRINT }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The same files goreleaser attached to the draft, for the attest job.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          persist-credentials: false
-      - name: Import signing key
-        env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: printf '%s\n' "$RELEASE_SIGNING_KEY" | gpg --batch --import
-      - name: Collect the newest releases' packages
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir debs
-          # This release is still a draft, which the listing below leaves out.
-          gh release download "$GITHUB_REF_NAME" --pattern '*.deb' --dir debs
-          tags=$(gh release list --exclude-drafts --limit 4 --json tagName --jq '.[].tagName')
-          for tag in $tags; do
-            names=$(gh release view "$tag" --json assets --jq '.assets[].name')
-            if grep -q '\.deb$' <<<"$names"; then
-              gh release download "$tag" --pattern '*.deb' --dir debs
-            fi
-          done
-      - name: Build the apt repository
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y apt-utils
-          scripts/build-apt-repo.sh debs site/apt "$GPG_FINGERPRINT"
-      # Attached to the Release: the Pages workflow deploys it from there,
-      # so the signing key never leaves this environment. Published releases
-      # are immutable, so it is attached to the draft, which is published last.
-      - name: Attach the apt repository and publish the Release
-        run: |
-          tar -C site/apt -czf apt-repository.tar.gz .
-          gh release upload "$GITHUB_REF_NAME" apt-repository.tar.gz --clobber
-          gh release edit "$GITHUB_REF_NAME" --draft=false
+          name: debs
+          path: dist/*.deb
+          if-no-files-found: error
 
-  pages:
-    needs: apt-repo
-    uses: ./.github/workflows/pages.yml
+  # deb.matchory.net accepts a package's provenance only from this reusable
+  # workflow (SLSA Build L3), so this file never attests the .deb files itself.
+  attest:
+    needs: release
     permissions:
-      contents: read
-      pages: write
-      id-token: write
+      id-token: write # Sigstore signing identity
+      attestations: write # stores the attestations
+    uses: matchory/deb-repository/.github/workflows/attest.yml@873752a3ed715dfb1774dcc8c3e34d295996d79a # v2.0.0
+    with:
+      artifacts: debs
+
+  # After attest, so no published Release has unattested packages.
+  publish-release:
+    needs: attest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # reads and publishes the draft
+      id-token: write # Sigstore signing identity for the tarballs' provenance
+      attestations: write # stores that provenance
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the tarballs and checksums.txt
+        run: gh release download "$GITHUB_REF_NAME" --pattern '*.tar.gz' --pattern checksums.txt --dir dist
+      # Not the .deb files: deb.matchory.net refuses any attestation of them
+      # other than the attest job's.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+      - name: Publish the Release
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  # deb.matchory.net downloads the .deb files from the published Release and
+  # checks each one's attestation from the attest job. It accepts only the
+  # workflow file that called attest, at a version tag, so this job has to
+  # stay in this file. A failed run leaves the Release out of the apt
+  # repository: re-run this job, as a package published once is reported
+  # unchanged.
+  publish-deb:
+    needs: publish-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # downloads the release assets
+      id-token: write # OIDC token for the publisher
+      attestations: read # fetches the attestations
+    steps:
+      - uses: matchory/deb-repository/publish@873752a3ed715dfb1774dcc8c3e34d295996d79a # v2.0.0

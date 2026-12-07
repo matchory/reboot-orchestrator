@@ -1,47 +1,70 @@
 ---
 title: Install and upgrade
-description: Add the apt repository, check its key, install the core and the packages you need, and upgrade.
+description: Add Matchory's apt repository, check its key, install the core and the packages you need, and upgrade.
 category: guide
 tags: [install, upgrade, apt, packages]
 ---
 
 # Install and upgrade
 
-At the end, the host has reboot-orchestrator from the signed apt repository, with the integration packages it needs,
-and upgrades with the rest of the system. It needs Linux with systemd 252 or newer: Debian 12 or 13, Ubuntu 24.04 or
-26.04, on amd64 or arm64.
+At the end, the host has reboot-orchestrator from Matchory's signed apt repository at `deb.matchory.net`, with the
+integration packages it needs, and upgrades with the rest of the system. It needs Linux with systemd 252 or newer:
+Debian 12 or 13, Ubuntu 24.04 or 26.04, on amd64 or arm64. The apt repository serves Ubuntu 24.04 (`noble`) and 26.04
+(`resolute`) only; on Debian, [install from the GitHub Release](#install-without-the-repository).
 
 ## Add the repository
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSLo /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg \
-  https://matchory.github.io/reboot-orchestrator/apt/reboot-orchestrator-archive-keyring.gpg
+sudo curl -fsSLo /etc/apt/keyrings/matchory.asc https://deb.matchory.net/matchory.asc
 ```
 
 ### Check the key
 
 ```bash
-gpg --show-keys /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
+sudo apt update && sudo apt install gpg
+gpg --show-keys /etc/apt/keyrings/matchory.asc
 ```
 
-The fingerprint must be the release key's:
+The primary key's fingerprint must be Matchory's, as <https://deb.matchory.net> also lists it:
 
 ```text
-4603E7BF38C37A777ED68161D37C0F361E5866D3
+66D739800A0CCBEB13794E328CC95FC53745028A
 ```
 
-A different fingerprint means the file isn't the project's key: delete it and stop.
+A different fingerprint means the file isn't Matchory's key: delete it and stop.
 
 ### Add the source
 
 ```bash
-echo 'deb [signed-by=/etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg] https://matchory.github.io/reboot-orchestrator/apt/ stable main' |
-  sudo tee /etc/apt/sources.list.d/reboot-orchestrator.list
+sudo tee /etc/apt/sources.list.d/matchory.sources <<EOF
+Types: deb
+URIs: https://deb.matchory.net
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
+Components: main
+Signed-By: /etc/apt/keyrings/matchory.asc
+EOF
 sudo apt update
 ```
 
-`signed-by=` limits the key to this repository: it can't sign packages from any other source.
+`Suites` is the Ubuntu release's codename, `noble` or `resolute`. `Signed-By` limits the key to this source: it can't
+sign packages from any other source. The repository also carries other Matchory projects' packages; each package name
+belongs to the one project that publishes it, so none of them can replace a reboot-orchestrator package.
+
+### Move from the old repository
+
+Up to 0.1.1, the packages came from the project's own repository at
+`https://matchory.github.io/reboot-orchestrator/apt/`, signed with its own release key. That repository is gone, and
+`apt update` fails on a host that still lists it. Remove its source and key, then add the new repository as above:
+
+```bash
+sudo rm /etc/apt/sources.list.d/reboot-orchestrator.list \
+  /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg
+```
+
+The packages keep their names, so the installed ones upgrade from `deb.matchory.net`, with your configuration, hooks
+and state. The new repository's origin is `Matchory`, no longer `reboot-orchestrator`: change it wherever you allowed
+the old one, such as unattended-upgrades' `Origins-Pattern`.
 
 ## Install
 
@@ -62,22 +85,27 @@ units, never `reboot-orchestrator.timer`; enabling that timer turns reboots on, 
 
 ## Install without the repository
 
-Each [GitHub Release](https://github.com/matchory/reboot-orchestrator/releases) has the packages and a signed
-`checksums.txt`. With `checksums.txt`, `checksums.txt.asc` and the downloaded files in the current directory, check
-them against the keyring above (`--keyring` needs a path with a `/`, or gpg looks in `~/.gnupg`):
+Each [GitHub Release](https://github.com/matchory/reboot-orchestrator/releases) has the packages and `checksums.txt`.
+Each package carries a build provenance attestation from the release workflow, signed by `deb.matchory.net`'s attest
+workflow, the same one the apt repository checks before it accepts a package. Check it with the
+[GitHub CLI](https://cli.github.com/), then install:
 
 ```bash
-gpg --no-default-keyring --keyring /etc/apt/keyrings/reboot-orchestrator-archive-keyring.gpg \
-  --verify checksums.txt.asc checksums.txt
-sha256sum --check --ignore-missing checksums.txt
+gh attestation verify reboot-orchestrator_*_amd64.deb --repo matchory/reboot-orchestrator \
+  --signer-workflow matchory/deb-repository/.github/workflows/attest.yml
 sudo apt install ./reboot-orchestrator_*_amd64.deb
 ```
+
+The tarballs and `checksums.txt` carry an attestation from the release workflow itself:
+`gh attestation verify checksums.txt --repo matchory/reboot-orchestrator`. Releases up to 0.1.1 have neither; their
+`checksums.txt.asc` is signed with the old release key.
 
 ## Upgrade
 
 The packages upgrade with the rest of the system (`apt upgrade`, or unattended-upgrades once you add the repository's
-origin). An upgrade keeps the state in `/var/lib/reboot-orchestrator/`, your configuration and your hooks. A run in
-progress makes the package's removal refuse, so an upgrade never pulls the binary out from under a reboot.
+origin, `Matchory`). An upgrade keeps the state in `/var/lib/reboot-orchestrator/`, your configuration and your
+hooks. A run in progress makes the package's removal refuse, so an upgrade never pulls the binary out from under a
+reboot.
 
 Releases follow semantic versioning. Configuration keys, the hook contract, the command, unit and target names and
 metric names are frozen from 1.0.
