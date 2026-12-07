@@ -11,7 +11,7 @@ here on GitHub. New to reboot-orchestrator? Start with the tutorial.
 
 How to get one task done.
 
-- [Install and upgrade](guides/install-and-upgrade.md): add the apt repository, install the packages, upgrade.
+- [Install and upgrade](guides/install-and-upgrade.md): add Matchory's apt repository, install the packages, upgrade.
 - [Choose maintenance windows](guides/choose-maintenance-windows.md): when hosts may reboot, across time zones and
   daylight saving time.
 - [Write a hook](guides/write-a-hook.md): a check, drain or health check of your own, tried before a real reboot.

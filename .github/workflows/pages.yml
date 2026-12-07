@@ -1,9 +1,7 @@
 name: Pages
 
-# The site and the apt repository share one Pages deployment, and a deploy
-# replaces the whole site, so every deploy carries both. The apt repository
-# comes signed from the newest Release (release.yml builds it), so this
-# workflow never holds the signing key.
+# The documentation site, built from the default branch. The packages are on
+# deb.matchory.net, so nothing here depends on a Release.
 on:
   push:
     branches: [main]
@@ -15,7 +13,6 @@ on:
       # Files the docs link to: renaming one breaks a link.
       - "contrib/**"
       - "packaging/**"
-      - "scripts/**"
       - ".github/workflows/**"
   pull_request:
     paths:
@@ -25,10 +22,7 @@ on:
       # Files the docs link to: renaming one breaks a link.
       - "contrib/**"
       - "packaging/**"
-      - "scripts/**"
       - ".github/workflows/**"
-  # After each release (a release made with GITHUB_TOKEN starts no workflow).
-  workflow_call:
   workflow_dispatch:
 
 # Read-only by default: the build runs pnpm install and the Astro build, and
@@ -54,8 +48,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The site is the default branch's docs, also when a release (a tag)
-          # calls this workflow; a pull request builds its own.
+          # The site is the default branch's docs; a pull request builds its
+          # own.
           ref: ${{ github.event_name != 'pull_request' && github.event.repository.default_branch || '' }}
           # Every page's modified date comes from the last commit that touched
           # its file. A shallow clone would date every page from the deploy, so
@@ -107,8 +101,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: build
-    # A deploy from main and one after a release must not race; neither may
-    # be cancelled halfway.
+    # Two deploys must not race, and neither may be cancelled halfway.
     concurrency:
       group: pages-deploy
       cancel-in-progress: false
@@ -120,22 +113,10 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.repository.default_branch }}
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: site
           path: site
-
-      # Here, inside the deploy concurrency group: fetched in the build, an
-      # older archive could be deployed after a release's newer one.
-      - name: Add the apt repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/fetch-apt-repo.sh site/apt
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

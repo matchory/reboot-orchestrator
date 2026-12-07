@@ -19,8 +19,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: shellcheck contrib/examples/*.sh scripts/*.sh test/*/run.sh
-      - run: sh scripts/fetch-apt-repo_test.sh
+      - run: shellcheck contrib/examples/*.sh test/*/run.sh
       - run: go vet ./...
       - run: go vet -tags e2e ./test/e2e
       - run: go test ./...
@@ -72,7 +71,7 @@ jobs:
           path: test/e2e/cache
           key: e2e-${{ matrix.distro }}-${{ hashFiles('test/e2e/images.txt') }}
       # Same goreleaser pin as test/integration/run.sh.
-      - run: GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive,sign
+      - run: GOTOOLCHAIN=auto go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --snapshot --clean --skip=archive
       - run: test/e2e/run.sh ${{ matrix.distro }}
 
   rules:
